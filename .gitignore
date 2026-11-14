@@ -1,0 +1,13 @@
+# 저장해 둔 유튜브 페이지 (용량이 크고 로그인 정보가 섞여 있을 수 있음)
+reference/
+
+# 빌드 결과물 (build.ps1 로 다시 만들 수 있음, 배포는 GitHub Releases 로)
+dist/
+*.xpi
+
+# OS / 에디터
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

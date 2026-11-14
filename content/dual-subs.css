@@ -1,0 +1,210 @@
+/* ---------------------------------------------------------------
+   YouTube 이중 자막 - 오버레이 & 설정 메뉴 스타일
+   --------------------------------------------------------------- */
+
+/* 자막 2가 켜져 있으면 유튜브 기본 자막 렌더링을 투명하게 만든다.
+   (display:none 대신 opacity:0 -> 유튜브가 계속 텍스트를 갱신해 주므로
+    자막 1을 그대로 읽어서 우리 오버레이에 옮겨 그릴 수 있다.) */
+#movie_player.yds-active .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.yds-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8%;
+  z-index: 35;
+  display: none;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 4%;
+  pointer-events: none;
+  text-align: center;
+  font-family: "YouTube Noto", Roboto, "Arial Unicode Ms", Arial, Helvetica, Verdana, sans-serif;
+  --yds-fs: 20px;
+  transition: bottom 0.12s ease;
+}
+
+#movie_player.yds-active .yds-overlay {
+  display: flex;
+}
+
+/* 컨트롤바가 숨겨지면 자막도 아래로 내려온다 (유튜브 기본 동작과 동일) */
+#movie_player.ytp-autohide .yds-overlay {
+  bottom: 2%;
+}
+
+.yds-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.18em;
+  max-width: 100%;
+  font-size: var(--yds-fs);
+}
+
+/* 좌우 나란히 배치.
+   두 칸을 각각 정확히 절반으로 고정한다. 내용 길이에 따라 칸을 나눠 가지면
+   한쪽 자막이 길어질 때 반대쪽이 실시간으로 밀려난다 (특히 단어가 계속
+   덧붙는 자동 생성 자막에서 심하다). */
+.yds-overlay[data-layout="side"] .yds-rows {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 1em;
+  width: 100%;
+}
+
+/* 위아래 배치에서 감기는 폭을 두 줄이 공유하도록 컨테이너에 건다.
+
+   .yds-rows 는 align-items:center 인 세로 플렉스라서, 폭을 지정하지 않으면
+   각 줄이 '자기 내용 크기'로 줄어든다. 그 상태에서 줄 안쪽에 퍼센트 폭을 주면
+   기준이 줄마다 달라져서, 짧은 줄일수록 더 빨리 개행된다.
+   여기서 폭을 확정하고 각 줄을 꽉 채우면 두 자막이 같은 지점에서 감긴다. */
+.yds-overlay[data-layout="stacked"] .yds-rows {
+  width: 76%;
+}
+
+.yds-line {
+  width: 100%;
+  max-width: 100%;
+}
+
+.yds-overlay[data-layout="side"] .yds-line {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
+/* 빈 줄은 칸(레이아웃)은 남기고 배경 상자만 감춘다.
+   줄 자체를 없애면 좌우 배치에서 남은 한쪽이 가운데로 튄다. */
+.yds-text:empty {
+  display: none;
+}
+
+.yds-text {
+  display: inline-block;
+  padding: 0.12em 0.4em;
+  border-radius: 2px;
+  background: rgba(8, 8, 8, 0.75);
+  color: #fff;
+  line-height: 1.35;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* ---------------------------------------------------------------
+   설정 메뉴 안에 추가되는 패널
+   (.ytp-* 클래스는 유튜브 스타일을 그대로 물려받는다)
+   --------------------------------------------------------------- */
+
+/* 유튜브가 .ytp-panel 을 절대배치로 쓰더라도 우리 패널은 정상 흐름에 놓는다 */
+.yds-panel {
+  position: relative;
+  min-width: 250px;
+}
+
+.yds-panel .ytp-panel-header {
+  display: flex;
+  align-items: center;
+}
+
+.yds-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* 폭 계산을 위해 표 레이아웃이 내용만큼만 줄어들도록 한다 */
+.yds-panel .ytp-panel-menu {
+  width: auto;
+}
+
+/* nowrap: 언어 이름 칸(table-cell)이 찌그러져 강제 개행되는 것을 막는다.
+            표의 max-content 폭 계산에도 이래야 제대로 반영된다.
+   padding-left: 선택 항목의 체크마크 자리를 비워 둔다. 유튜브가
+            [role=menuitemradio][aria-checked=true] 의 라벨 배경으로
+            left 10px 위치에 18px 크기로 그려 준다. */
+.yds-panel .ytp-menuitem-label {
+  white-space: nowrap;
+  padding-left: 34px;
+}
+
+/* 유튜브는 [role=menuitemradio] 의 내용 칸을 display:none 으로 지운다.
+   .ytp-menuitem 은 table-row 라서 칸이 사라지면 행 배경(마우스 오버 하이라이트)도
+   그 칸만큼 안 칠해진다. 칸을 되살려 다른 행들과 폭을 맞춘다. */
+.yds-panel .ytp-menuitem[role="menuitemradio"] .ytp-menuitem-content {
+  display: table-cell;
+}
+
+.yds-value {
+  color: #ccc;
+  font-size: 90%;
+}
+
+.yds-arrow {
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  fill: #fff;
+  opacity: 0.7;
+  vertical-align: -1px;
+}
+
+/* 목록 구분용 소제목 행 */
+.yds-section {
+  pointer-events: none;
+}
+
+.yds-section .ytp-menuitem-label {
+  padding-top: 8px;
+  color: #aaa;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* ---------------------------------------------------------------
+   모바일(m.youtube.com) 설정 창 안에 끼우는 우리 패널
+   행은 유튜브 '자막' 행을 본떠 만들어서 유튜브 스타일을 그대로 쓰고,
+   여기서는 머리줄·소제목·스크롤만 정한다.
+   색은 유튜브 창에서 물려받는다 (라이트/다크 테마 자동 대응).
+   --------------------------------------------------------------- */
+
+.yds-mhead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 4px 8px;
+}
+
+.yds-mbackbtn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 8px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  fill: currentColor;
+  cursor: pointer;
+}
+
+.yds-mtitle {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.yds-mlist {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.yds-msection {
+  padding: 12px 16px 4px;
+  font-size: 12px;
+  opacity: 0.7;
+}

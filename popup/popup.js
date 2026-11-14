@@ -1,0 +1,348 @@
+/* 팝업 설정창.
+   콘텐츠 스크립트와는 storage.local 로만 주고받는다.
+   - 'settings' 를 쓰면 콘텐츠 스크립트의 storage.onChanged 가 즉시 반영한다.
+   - 'state'  는 콘텐츠 스크립트가 남기는 현재 상태(진단용)다.
+
+   여기서 정하는 언어는 '기본값'이다. 지금 보는 영상의 자막 2 는
+   플레이어의 톱니바퀴 메뉴에서 바꾼다. */
+
+const EXT = typeof browser !== 'undefined' ? browser : chrome;
+const KEY = 'settings';
+const STATE_KEY = 'state';
+const ORIGINS = { origins: ['*://www.youtube.com/*'] };
+// defaultPref: { type: 'lang', lang } — 새 영상에서 자막 2 로 쓸 언어
+// fallbackAsr / fallbackTranslate: 일반 자막이 없을 때 자동 생성 → 자동 번역으로 넘어갈지
+const DEFAULTS = {
+  layout: 'stacked', small: true, asrMode: 'line', defaultPref: null,
+  fallbackAsr: true, fallbackTranslate: true
+};
+
+let cfg = Object.assign({}, DEFAULTS);
+let state = null;
+
+const $ = id => document.getElementById(id);
+
+/* 구버전 설정을 현재 형태로 옮긴다
+   (side → layout, pref → defaultPref, 트랙으로 저장된 기본값 → 언어) */
+function normalizeCfg(raw) {
+  const c = Object.assign({}, DEFAULTS, raw || {});
+  if (!raw) return c;
+  if (raw.layout !== 'side' && raw.layout !== 'stacked') {
+    c.layout = raw.side ? 'side' : 'stacked';
+  }
+  if (raw.defaultPref === undefined && raw.pref !== undefined) {
+    c.defaultPref = raw.pref;
+  }
+  const dp = c.defaultPref;
+  if (dp && dp.type !== 'lang') c.defaultPref = dp.lang ? { type: 'lang', lang: dp.lang } : null;
+  c.fallbackAsr = c.fallbackAsr !== false;
+  c.fallbackTranslate = c.fallbackTranslate !== false;
+  delete c.side;
+  delete c.pref;
+  return c;
+}
+
+/* 언어 코드 비교: 정확히 같으면 2, 앞부분(en-US 의 en)만 같으면 1, 다르면 0 */
+function langMatch(a, b) {
+  if (!a || !b) return 0;
+  const x = String(a).toLowerCase();
+  const y = String(b).toLowerCase();
+  if (x === y) return 2;
+  return x.split('-')[0] === y.split('-')[0] ? 1 : 0;
+}
+
+function opt(parent, value, text) {
+  const o = document.createElement('option');
+  o.value = value;
+  o.textContent = text;
+  parent.appendChild(o);
+  return o;
+}
+
+/* 기본값은 '트랙'이 아니라 '언어'다. 영상마다 그 언어의 일반 자막 → 자동 생성 자막 →
+   자동 번역 순서로 고르므로, 목록도 언어로 보여 준다.
+   이 영상에 자막이 있는 언어를 위에, 나머지(번역으로만 볼 수 있는 언어)를 아래에 둔다. */
+function renderLangs() {
+  const sel = $('lang');
+  sel.textContent = '';
+  opt(sel, 'off', '사용 안함');
+
+  const tracks = (state && state.tracks) || [];
+  const trans = (state && state.translations) || [];
+  const nameOf = code => {
+    const t = trans.find(x => langMatch(x.code, code) === 2)
+           || trans.find(x => langMatch(x.code, code) === 1);
+    return t ? t.name : '';
+  };
+
+  // 이 영상에 자막이 있는 언어 (번역 목록의 코드·이름을 쓰면 다른 영상에서도 잘 맞는다)
+  const here = [];
+  for (const t of tracks) {
+    const tl = trans.find(x => langMatch(x.code, t.lang) === 2)
+            || trans.find(x => langMatch(x.code, t.lang) === 1);
+    const code = tl ? tl.code : t.lang;
+    if (here.some(h => h.code === code)) continue;
+    here.push({ code: code, name: tl ? tl.name : t.name.replace(/\s*\(.*\)\s*$/, '') });
+  }
+
+  if (here.length) {
+    const g = document.createElement('optgroup');
+    g.label = '이 영상에 자막이 있는 언어';
+    for (const h of here) opt(g, h.code, h.name);
+    sel.appendChild(g);
+  }
+
+  const rest = trans.filter(t => !here.some(h => h.code === t.code));
+  if (rest.length) {
+    const g = document.createElement('optgroup');
+    g.label = '그 밖의 언어';
+    for (const t of rest) opt(g, t.code, t.name);
+    sel.appendChild(g);
+  }
+
+  // 저장된 언어를 목록에서 찾는다 (en-US 로 저장돼 있으면 en 항목을 고른다)
+  const want = cfg.defaultPref ? cfg.defaultPref.lang : '';
+  if (!want) { sel.value = 'off'; return; }
+  const options = Array.from(sel.querySelectorAll('option')).filter(o => o.value !== 'off');
+  const found = options.find(o => langMatch(o.value, want) === 2)
+             || options.find(o => langMatch(o.value, want) === 1);
+  if (found) {
+    sel.value = found.value;
+  } else {
+    opt(sel, want, (nameOf(want) || want) + ' (목록에 없음)');
+    sel.value = want;
+  }
+}
+
+function row(dl, label, value, cls) {
+  const dt = document.createElement('dt');
+  dt.textContent = label;
+  const dd = document.createElement('dd');
+  dd.textContent = value;
+  if (cls) dd.className = cls;
+  dl.append(dt, dd);
+}
+
+function renderDiag(hasPerm) {
+  const dl = $('diag');
+  dl.textContent = '';
+
+  if (hasPerm !== null) {
+    row(dl, '호스트 권한', hasPerm ? '허용됨' : '없음', hasPerm ? 'ok' : 'bad');
+  }
+
+  if (!state) {
+    row(dl, '상태', '유튜브 영상 페이지를 연 적이 없습니다', 'bad');
+    return;
+  }
+
+  const yn = (b, y, n) => [b ? y : n, b ? 'ok' : 'bad'];
+  let a;
+
+  a = yn(state.player, '감지됨', '없음');
+  row(dl, '플레이어', a[0] + (state.platform ? ' · ' + state.platform : ''), a[1]);
+
+  a = yn(state.injected, '삽입됨', '삽입 안 됨');
+  row(dl, "'자막 2' 항목", a[0], a[1]);
+
+  if (state.injected) {
+    a = yn(state.anchored, "'자막' 바로 아래", '맨 끝 (기준 못 찾음)');
+    row(dl, '항목 위치', a[0], a[1]);
+  }
+
+  const n = state.tracks ? state.tracks.length : 0;
+  row(dl, '자막 트랙', n + '개', n ? 'ok' : 'bad');
+  if (state.source) row(dl, '읽은 경로', state.source);
+  const pb = state.probe || {};
+  if (pb.prState) {
+    row(dl, '플레이어 응답', pb.prState, /자막 목록 있음/.test(pb.prState) ? 'ok' : 'bad');
+  }
+  if (pb.exception) row(dl, '스크립트 예외', pb.exception, 'bad');
+
+  if (state.track1) row(dl, '자막 1 소스', state.track1);
+  row(dl, '자막 2 줄수', (state.cues || 0) + '줄', state.cues ? 'ok' : 'bad');
+  if (state.format) row(dl, '자막 형식', state.format);
+  if (state.via) {
+    row(dl, '요청 경로', state.via === 'page' ? '페이지 fetch' : '확장 fetch');
+  }
+  if (state.reqParams) row(dl, '우리 요청 파라미터', state.reqParams);
+  if (state.observed) {
+    row(dl, '유튜브 요청 파라미터', state.observed);
+    // 유튜브만 쓰는 파라미터가 있으면 그게 실패 원인일 가능성이 높다
+    const ours = new Set(String(state.reqParams || '').split(','));
+    const extra = String(state.observed).split(',').filter(k => k && !ours.has(k));
+    if (extra.length) row(dl, '유튜브에만 있는 것', extra.join(','), 'bad');
+  } else {
+    row(dl, '유튜브 요청', '아직 못 봄 (자막을 한 번 켜 보세요)');
+  }
+
+  a = yn(state.active, '켜짐 (두 줄 표시)', '꺼짐');
+  row(dl, '이중 자막', a[0], a[1]);
+
+  if (state.videoId) row(dl, '영상 ID', state.videoId);
+  if (state.error) row(dl, '오류', state.error, 'bad');
+  if (state.at) row(dl, '갱신', new Date(state.at).toLocaleTimeString('ko-KR'));
+}
+
+function renderNote() {
+  const note = $('note');
+  if (!state || !state.player) {
+    note.textContent = '유튜브 영상 페이지를 열면 언어 목록이 채워집니다.';
+  } else if (!state.tracks || !state.tracks.length) {
+    note.textContent = '이 영상에서 사용할 수 있는 자막을 찾지 못했습니다.';
+  } else {
+    note.textContent = '배치와 글자 크기는 열려 있는 유튜브 탭에 바로 적용됩니다.';
+  }
+}
+
+function checkPermission() {
+  try {
+    if (!EXT.permissions || !EXT.permissions.contains) return Promise.resolve(null);
+    return Promise.resolve(EXT.permissions.contains(ORIGINS)).catch(() => null);
+  } catch (e) {
+    return Promise.resolve(null);
+  }
+}
+
+function renderAll() {
+  $('small').checked = !!cfg.small;
+  $('fbAsr').checked = !!cfg.fallbackAsr;
+  $('fbTrans').checked = !!cfg.fallbackTranslate;
+  $('layoutSide').checked = cfg.layout === 'side';
+  $('layoutStacked').checked = cfg.layout !== 'side';
+  $('asrWord').checked = cfg.asrMode === 'word';
+  $('asrLine').checked = cfg.asrMode !== 'word';
+  renderLangs();
+  renderNote();
+  return checkPermission().then(has => {
+    $('permBox').hidden = has !== false;
+    renderDiag(has);
+  });
+}
+
+function save() {
+  return Promise.resolve(EXT.storage.local.set({ [KEY]: cfg })).catch(() => {});
+}
+
+/* ---- 이벤트 ---- */
+
+$('small').addEventListener('change', e => { cfg.small = e.target.checked; save(); });
+$('lang').addEventListener('change', e => {
+  const v = e.target.value;
+  cfg.defaultPref = (v && v !== 'off') ? { type: 'lang', lang: v } : null;
+  save();
+});
+
+$('fbAsr').addEventListener('change', e => { cfg.fallbackAsr = e.target.checked; save(); });
+$('fbTrans').addEventListener('change', e => { cfg.fallbackTranslate = e.target.checked; save(); });
+
+for (const id of ['layoutStacked', 'layoutSide']) {
+  $(id).addEventListener('change', e => {
+    if (!e.target.checked) return;
+    cfg.layout = e.target.value;
+    save();
+  });
+}
+
+for (const id of ['asrLine', 'asrWord']) {
+  $(id).addEventListener('change', e => {
+    if (!e.target.checked) return;
+    cfg.asrMode = e.target.value;
+    save();
+  });
+}
+
+$('grant').addEventListener('click', () => {
+  try {
+    Promise.resolve(EXT.permissions.request(ORIGINS))
+      .then(() => renderAll())
+      .catch(() => {});
+  } catch (e) {}
+});
+
+/* 원격 진단용 보고서. 폰에서는 페이지를 HTML 로 저장할 수 없고, 저장본으로는
+   '실행 중에' 무엇이 있는지(플레이어 API 등)를 알 수 없어서 이것을 대신 보낸다.
+   서명·토큰 같은 값은 담지 않는다 (요청 파라미터는 이름만 기록돼 있다). */
+function buildReport() {
+  const out = [];
+  let ver = '?';
+  try { ver = EXT.runtime.getManifest().version; } catch (e) {}
+  out.push('[YouTube 이중 자막 진단]');
+  out.push('확장 버전: ' + ver);
+  out.push('만든 시각: ' + new Date().toLocaleString('ko-KR'));
+  out.push('브라우저: ' + navigator.userAgent);
+  out.push('설정: ' + JSON.stringify(cfg));
+
+  if (!state) {
+    out.push('');
+    out.push('상태 기록 없음 — 이 브라우저의 유튜브 페이지에서 확장이 한 번도 실행되지 않았습니다.');
+    out.push('(확장이 꺼져 있거나, 설치된 버전이 이 주소를 지원하지 않을 수 있습니다)');
+    return out.join('\n');
+  }
+
+  out.push('상태 기록 시각: ' + (state.at ? new Date(state.at).toLocaleString('ko-KR') : '?'));
+  out.push('');
+  out.push('--- probe ---');
+  const pb = state.probe || {};
+  for (const k of Object.keys(pb)) out.push(k + ': ' + JSON.stringify(pb[k]));
+  out.push('');
+  out.push('--- state ---');
+  const skip = { tracks: 1, translations: 1, probe: 1, at: 1 };
+  for (const k of Object.keys(state)) {
+    if (!skip[k]) out.push(k + ': ' + JSON.stringify(state[k]));
+  }
+  out.push('tracks: ' + ((state.tracks || [])
+    .map(t => t.lang + (t.kind ? '/' + t.kind : '')).join(', ') || '(없음)'));
+  out.push('translations: ' + ((state.translations || []).length) + '개');
+  return out.join('\n');
+}
+
+function showCopyMsg(text) {
+  $('copyMsg').textContent = text;
+}
+
+$('copyDiag').addEventListener('click', () => {
+  const text = buildReport();
+  const ta = $('diagText');
+  ta.value = text;
+  ta.hidden = false;
+  ta.focus();
+  ta.select();
+
+  // 선택해 둔 상자를 복사하는 옛 방식 — 클립보드 API 가 막혔을 때의 대안
+  const fallback = () => {
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    showCopyMsg(ok ? '복사했습니다.' : '아래 글을 길게 눌러 전체 선택 후 복사하세요.');
+  };
+
+  try {
+    navigator.clipboard.writeText(text)
+      .then(() => showCopyMsg('복사했습니다.'), fallback);
+  } catch (e) {
+    fallback();
+  }
+});
+
+$('toggleDiag').addEventListener('click', () => {
+  const dl = $('diag');
+  const open = dl.hidden;
+  dl.hidden = !open;
+  $('toggleDiag').setAttribute('aria-expanded', String(open));
+  $('toggleDiag').textContent = open ? '상태 숨기기' : '상태 보기';
+});
+
+EXT.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes[KEY]) cfg = normalizeCfg(changes[KEY].newValue);
+  if (changes[STATE_KEY]) state = changes[STATE_KEY].newValue || null;
+  if (changes[KEY] || changes[STATE_KEY]) renderAll();
+});
+
+Promise.resolve(EXT.storage.local.get([KEY, STATE_KEY]))
+  .then(res => {
+    cfg = normalizeCfg(res && res[KEY]);
+    state = (res && res[STATE_KEY]) || null;
+  })
+  .catch(() => {})
+  .then(renderAll);

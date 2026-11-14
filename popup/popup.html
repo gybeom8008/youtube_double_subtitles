@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <!-- 폰에서 데스크톱 폭으로 그린 뒤 축소해 글자가 깨알같이 보이던 것을 막는다.
+       (PC 팝업은 이 값을 쓰지 않는다) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube 이중 자막</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>YouTube 이중 자막</h1>
+
+  <section class="block">
+    <label class="lbl" for="lang">기본 자막 2 언어</label>
+    <select id="lang"></select>
+    <label class="check">
+      <input type="checkbox" id="fbAsr">
+      <span>일반 자막이 없으면 자동 생성 자막으로</span>
+    </label>
+    <label class="check">
+      <input type="checkbox" id="fbTrans">
+      <span>일반·자동 생성 자막 없으면 자동 번역으로</span>
+    </label>
+  </section>
+
+  <section class="block">
+    <span class="lbl">배치</span>
+    <label class="check">
+      <input type="radio" name="layout" id="layoutStacked" value="stacked">
+      <span>위아래로 배치</span>
+    </label>
+    <label class="check">
+      <input type="radio" name="layout" id="layoutSide" value="side">
+      <span>좌우로 나란히 배치</span>
+    </label>
+  </section>
+
+  <section class="block">
+    <span class="lbl">자동 생성 자막</span>
+    <label class="check">
+      <input type="radio" name="asr" id="asrLine" value="line">
+      <span>한 줄씩 표시</span>
+    </label>
+    <label class="check">
+      <input type="radio" name="asr" id="asrWord" value="word">
+      <span>한 단어씩 실시간 표시</span>
+    </label>
+    <p class="hint">자막 1·2 에 똑같이 적용됩니다.</p>
+  </section>
+
+  <section class="block">
+    <label class="check">
+      <input type="checkbox" id="small">
+      <span>글자 크기 줄이기<em>자막이 두 줄일 때 덜 답답합니다</em></span>
+    </label>
+  </section>
+
+  <section class="block">
+    <button type="button" id="toggleDiag" class="linkbtn" aria-expanded="false">상태 보기</button>
+    <div id="permBox" hidden>
+      <p class="hint warn">유튜브에 접근할 권한이 없어 자막을 내려받지 못합니다.</p>
+      <button type="button" id="grant" class="grantbtn">권한 허용하기</button>
+    </div>
+    <dl id="diag" hidden></dl>
+
+    <div class="copyrow">
+      <button type="button" id="copyDiag" class="grantbtn">진단 정보 복사</button>
+      <span id="copyMsg" class="hint"></span>
+    </div>
+    <textarea id="diagText" readonly rows="8" hidden
+              aria-label="진단 정보 (자동 복사가 안 되면 여기서 직접 복사)"></textarea>
+  </section>
+
+  <p class="note" id="note"></p>
+
+  <script src="popup.js"></script>
+</body>
+</html>
