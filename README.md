@@ -1,4 +1,4 @@
-# YouTube 이중 자막 (Firefox)
+# YouTube 이중 자막 (Firefox · Chrome)
 
 유튜브 플레이어의 톱니바퀴(설정) 메뉴에서 **자막** 바로 아래에 **자막 2** 항목을 추가합니다.
 거기서 두 번째 언어를 고르면 영상에 자막이 두 줄로 나옵니다.
@@ -57,6 +57,25 @@ PC 와 안드로이드가 같은 팝업을 씁니다.
 |---|---|---|
 | `settings` | 팝업 → 콘텐츠 | `layout` / `small` / `asrMode` / `defaultPref` / `fallbackAsr` / `fallbackTranslate` |
 | `state` | 콘텐츠 → 팝업 | 자막 트랙 목록, 진단 정보 |
+
+## 설치 (Chrome · 크롬북)
+
+1. 이 폴더를 통째로 내려받아 둔다 (GitHub 의 **Code → Download ZIP** 후 압축 풀기)
+2. 주소창에 `chrome://extensions` 입력
+3. 오른쪽 위 **개발자 모드** 켜기
+4. **압축해제된 확장 프로그램을 로드합니다** → 이 폴더(`manifest.json` 이 있는 곳) 선택
+5. 유튜브 영상 페이지를 새로고침
+
+> `browser_specific_settings` 는 Firefox 전용 키라 크롬이 '인식할 수 없는 키' 경고를
+> 띄우지만 동작에는 지장이 없습니다. 최소 Chrome 111 (`world: "MAIN"` 지원) 이 필요합니다.
+
+크롬은 콘텐츠 스크립트가 페이지와 분리된 공간(isolated world)에서 돌고, Firefox 의
+`wrappedJSObject` 같은 통로가 없어서 유튜브 플레이어 API 를 직접 부를 수 없습니다.
+그래서 `content/page-bridge.js` 를 페이지 쪽(`world: "MAIN"`)에서 돌리고,
+콘텐츠 스크립트는 `document` 의 CustomEvent 로 이 스크립트에 물어봅니다
+(`getPlayerResponse` · `getOption` · `getVideoData` · `ytInitialPlayerResponse` · 자막 `fetch`).
+`dispatchEvent` 는 동기라서 기존 코드의 동기 호출을 그대로 둘 수 있습니다.
+Firefox 에서도 이 스크립트가 실리지만, 그쪽은 예전처럼 `wrappedJSObject` 를 씁니다.
 
 ## 설치 (임시 로드)
 
@@ -143,6 +162,7 @@ web-ext sign --api-key=<AMO 키> --api-secret=<AMO 비밀키> --channel=unlisted
 | 항목 | 뜻 |
 |---|---|
 | `ver` / `host` | 실제로 돌고 있는 확장 버전과 주소 |
+| `bridge` | 크롬: 페이지 쪽 중계 스크립트가 응답하는지 (`false` 면 플레이어 API 를 못 부름. Firefox 는 `-`) |
 | `api` | `getPlayerResponse / getOption / getVideoData` 의 `typeof` |
 | `initPR` | `ytInitialPlayerResponse` 가 `null`/`object` 인지 (모바일은 `null`) |
 | `prState` | 자막 목록을 어디서 막혔는지 |
@@ -184,6 +204,7 @@ web-ext sign --api-key=<AMO 키> --api-secret=<AMO 비밀키> --channel=unlisted
 
 ```
 manifest.json          확장 정의 (MV3, storage + youtube.com 권한)
+content/page-bridge.js 페이지 쪽 중계 (크롬에서 플레이어 API·페이지 fetch 를 대신 부름)
 content/dual-subs.js   메뉴 주입 · 자막 로딩 · 오버레이 렌더링
 content/dual-subs.css  오버레이 및 설정 패널 스타일
 popup/popup.html       툴바 팝업 설정창
@@ -220,6 +241,12 @@ tools/make-icons.ps1   icon.svg 도안대로 PNG 재생성
 (`fmt` 와 `tlang` 은 `sparams` 에 없어서 추가해도 서명에 영향이 없습니다.)
 
 ### 고쳐 온 것들
+
+- **v1.19.0** — 크롬(크롬북)에서 톱니바퀴 메뉴와 팝업은 뜨는데 자막이 전혀 나오지 않았습니다.
+  플레이어 API 와 페이지 `fetch` 를 Firefox 전용 `wrappedJSObject` 로만 불러서, 크롬에서는
+  `getPlayerResponse` 가 없는 것으로 보여 자막 트랙 목록을 하나도 읽지 못했습니다
+  (진단의 `api` 가 `undefined/undefined/undefined`). 페이지 쪽 중계 스크립트
+  `content/page-bridge.js` 를 추가해 크롬에서는 그쪽을 거쳐 부릅니다.
 
 - **v1.1.0** — 유튜브가 패널을 `.ytp-popup-content` 래퍼 안으로 옮겨, 직계 자식만 찾던
   탐색이 실패했고 '자막 2' 항목이 전혀 삽입되지 않았습니다. 자막 버튼의 `title` 속성도

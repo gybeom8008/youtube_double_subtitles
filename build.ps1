@@ -13,6 +13,7 @@ Set-Location -Path $PSScriptRoot
 # 패키지에 넣을 항목 (manifest.json 은 반드시 압축 파일 최상위에 있어야 한다)
 $include = @(
     'manifest.json',
+    'content\page-bridge.js',
     'content\dual-subs.js',
     'content\dual-subs.css',
     'popup\popup.html',

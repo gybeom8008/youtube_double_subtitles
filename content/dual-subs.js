@@ -102,8 +102,7 @@
     };
     let initPR = '?';
     try {
-      const w = window.wrappedJSObject || window;
-      const v = w.ytInitialPlayerResponse;
+      const v = initialPlayerResponse(false);
       initPR = v === null ? 'null' : (v === undefined ? 'undefined' : 'object');
     } catch (e) { initPR = 'error'; }
     let ver = '';
@@ -118,6 +117,8 @@
       ua: navigator.userAgent,
       touch: navigator.maxTouchPoints || 0,
       xray: !!(el && el.wrappedJSObject),
+      // 크롬: 페이지 쪽 중계 스크립트(page-bridge.js)가 응답하는지
+      bridge: XRAY ? '-' : bridgeAlive(),
       // getPlayerResponse / getOption / getVideoData 의 typeof
       api: typeOf('getPlayerResponse') + '/' + typeOf('getOption') + '/' + typeOf('getVideoData'),
       initPR: initPR,
@@ -179,10 +180,72 @@
 
   const playerEl = () => document.getElementById('movie_player');
 
+  /* ---- 페이지 쪽 중계 (크롬용) ----
+     Firefox 는 wrappedJSObject 로 페이지 쪽 객체를 직접 들여다본다.
+     크롬은 그런 통로가 없어서, 페이지 쪽에서 도는 content/page-bridge.js 에
+     CustomEvent 로 물어본다. dispatchEvent 는 동기라 응답이 곧바로 돌아온다. */
+  const XRAY = typeof window.wrappedJSObject !== 'undefined';
+
+  function bridge(req) {
+    let out;
+    const on = e => { out = e.detail; };
+    document.addEventListener('yds:ret', on);
+    try {
+      document.dispatchEvent(new CustomEvent('yds:call', { detail: JSON.stringify(req) }));
+    } finally {
+      document.removeEventListener('yds:ret', on);
+    }
+    if (typeof out !== 'string') return null;     // 중계 스크립트가 없다
+    try { return JSON.parse(out); } catch (e) { return null; }
+  }
+
+  function bridgeAlive() {
+    if (XRAY) return false;
+    const r = bridge({ op: 'ping' });
+    return !!(r && r.ok);
+  }
+
+  function bridgeCall(method, args) {
+    const r = bridge({ op: 'call', method: method, args: args || [] });
+    if (!r) throw new Error('페이지 중계 응답 없음');
+    if (r.error) throw new Error('페이지 중계: ' + r.error);
+    return r.undef ? undefined : r.value;
+  }
+
+  /* 플레이어 메서드를 중계로 부르는 대리 객체.
+     플레이어에 실제로 있는 메서드만 함수로 달아 둬서, typeof 검사가 그대로 통한다. */
+  function bridgePlayer() {
+    const info = bridge({ op: 'api' });
+    if (!info || !info.player) return null;
+    const proxy = {};
+    for (const name of Object.keys(info.types || {})) {
+      proxy[name] = info.types[name] === 'function'
+        ? (...args) => bridgeCall(name, args)
+        : undefined;
+    }
+    return proxy;
+  }
+
   function rawPlayer() {
     const el = playerEl();
     if (!el) return null;
-    return el.wrappedJSObject || el;
+    if (el.wrappedJSObject) return el.wrappedJSObject;
+    if (!XRAY) {
+      const proxy = bridgePlayer();
+      if (proxy) return proxy;
+    }
+    return el;
+  }
+
+  /* 페이지 변수 ytInitialPlayerResponse.
+     full=false 면 내용은 빼고 null/undefined/object 여부만 알아낸다 (진단용). */
+  function initialPlayerResponse(full) {
+    if (XRAY) return window.wrappedJSObject.ytInitialPlayerResponse;
+    const r = bridge({ op: 'initPR', full: !!full });
+    if (!r) return window.ytInitialPlayerResponse;   // 중계가 없으면 예전처럼 (보통 undefined)
+    if (r.state === 'null') return null;
+    if (r.state === 'undefined') return undefined;
+    return full ? r.value : {};
   }
 
   function mk(tag, cls, text) {
@@ -353,8 +416,7 @@
     }
     if (!pr) {
       try {
-        pr = window.wrappedJSObject ? window.wrappedJSObject.ytInitialPlayerResponse
-                                    : window.ytInitialPlayerResponse;
+        pr = initialPlayerResponse(true);
         if (pr) src = 'ytInitialPlayerResponse';
       } catch (e) { S.diag.error = 'ytInitialPlayerResponse: ' + (e && e.message); }
     }
@@ -595,7 +657,39 @@
   /* 유튜브 timedtext 는 요청 주체를 가린다. 확장 프로그램 컨텍스트에서 부른 fetch 에는
      200 과 함께 빈 본문을 돌려주는 경우가 있어서, 페이지(유튜브) 자신의 fetch 를
      빌려 쓴다. 그러면 페이지와 똑같은 출처·리퍼러·쿠키로 요청이 나간다. */
+  let fetchSeq = 0;
+
+  // 크롬: 페이지 쪽 중계 스크립트에 fetch 를 맡기고 결과 이벤트를 기다린다
+  function fetchViaBridge(url) {
+    return new Promise((resolve, reject) => {
+      const id = 'f' + (++fetchSeq) + '-' + Date.now();
+      let timer = 0;
+      const done = () => {
+        clearTimeout(timer);
+        document.removeEventListener('yds:fetched', on);
+      };
+      const on = e => {
+        let r;
+        try { r = JSON.parse(String(e.detail)); } catch (x) { return; }
+        if (!r || r.id !== id) return;
+        done();
+        if (r.error) { reject(new Error('page: ' + r.error)); return; }
+        if (!r.ok) { reject(httpError(r.status, 'page')); return; }
+        if (!String(r.body || '').trim()) { reject(emptyError(r.status, 'page')); return; }
+        resolve(String(r.body));
+      };
+      document.addEventListener('yds:fetched', on);
+      timer = setTimeout(() => { done(); reject(new Error('page: 응답 시간 초과')); }, 20000);
+      const ack = bridge({ op: 'fetch', id: id, url: url });
+      if (!ack || !ack.started) {
+        done();
+        reject(new Error('페이지 fetch 사용 불가'));
+      }
+    });
+  }
+
   async function fetchViaPage(url) {
+    if (!XRAY) return fetchViaBridge(url);
     const w = window.wrappedJSObject;
     if (!w || typeof w.fetch !== 'function') throw new Error('페이지 fetch 사용 불가');
     const init = (typeof cloneInto === 'function')
