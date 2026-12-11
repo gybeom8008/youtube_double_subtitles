@@ -60,6 +60,8 @@
     fontPx: '',
     ccBtn: null,      // 컨트롤바의 자막 토글 버튼
     mItem: null,      // 모바일 설정 창에 끼운 '자막 2' 행
+    capName: '',      // 유튜브 메뉴의 '자막' 항목 이름 (현지화된 그대로: '자막', 'Subtitles/CC' …)
+    nameEls: new Set(),   // '자막 2' 이름을 보여 주는 요소들 (이름이 바뀌면 함께 바꾼다)
     mTpl: null,       // 유튜브 '자막' 행을 본뜬 틀 (평범한 div 로 바꾼 것)
     mPanel: null,     // 모바일 설정 창 안에 열어 둔 우리 패널
     mWatch: false,
@@ -1415,6 +1417,35 @@
     return null;
   }
 
+  /* '자막 2' 항목 이름. 유튜브 메뉴의 '자막' 항목 이름을 그대로 가져와 뒤에 ' 2' 를 더한다.
+     유튜브 화면 언어가 영어면 'Subtitles/CC 2' 처럼 메뉴 언어와 저절로 맞는다.
+     아직 '자막' 항목을 못 찾았으면 '자막 2'. */
+  function name2() {
+    return (S.capName || '자막') + ' 2';
+  }
+
+  /* '자막 2' 이름을 보여 주는 요소를 기억해 둔다. 처음 만들 때는 아직 문서에 없어서
+     (이름을 알아낸 뒤에 메뉴에 넣는다) 문서에서 찾는 방식으로는 바꿀 수 없다. */
+  function nameEl(el) {
+    if (!el) return el;
+    S.nameEls.add(el);
+    // 새로 만든 패널·모바일 행이 옛것을 대신하므로, 지금 쓰는 것 말고는 정리한다
+    const live = [S.item, S.mItem, S.panels.main];
+    for (const old of S.nameEls) {
+      if (old !== el && !old.isConnected && !live.some(r => r && r.contains(old))) S.nameEls.delete(old);
+    }
+    return el;
+  }
+
+  // '자막' 항목 이름이 바뀌면, 이미 만들어 둔 '자막 2' 이름도 바꾼다
+  function setCapName(n) {
+    // 'Subtitles/CC (1)' 처럼 트랙 수가 덧붙어 있으면 뗀다
+    n = (n || '').replace(/\s*\(\d+\)\s*$/, '').trim();
+    if (!n || n === S.capName) return;
+    S.capName = n;
+    for (const el of S.nameEls) el.textContent = name2();
+  }
+
   // 컨트롤바 자막 버튼에서 '자막' 항목의 현지화된 이름을 알아낸다.
   // 현재 유튜브는 data-title-no-tooltip 에 순수한 이름("자막")을 담고 title 은 없다.
   // data-tooltip-title 은 "자막(c)" 처럼 단축키가 붙으므로 괄호를 떼어 낸다.
@@ -1505,7 +1536,8 @@
   }
 
   function buildMainPanel() {
-    const panel = panelSkeleton('자막 2');
+    const panel = panelSkeleton(name2());
+    nameEl(panel.querySelector('.ytp-panel-title'));
     const list = panel.querySelector('.ytp-panel-menu');
 
     list.appendChild(menuRow({
@@ -1743,14 +1775,16 @@
   /* ---------------- 최상위 메뉴 항목 주입 ---------------- */
 
   function buildTopItem() {
-    return menuRow({
-      label: '자막 2',
+    const it = menuRow({
+      label: name2(),
       haspopup: true,
       icon: icon2(),
       value: currentLabel(),
       extraClass: 'yds-menuitem',
       onSelect: enterMenu
     });
+    nameEl(it.querySelector('.ytp-menuitem-label'));
+    return it;
   }
 
   function updateItemLabel() {
@@ -1774,6 +1808,9 @@
 
     let anchor = wanted ? items.find(it => labelOf(it) === wanted) : null;
     if (!anchor) anchor = items.find(it => /자막|subtitle|caption|cc/i.test(labelOf(it)));
+    // 메뉴에 실제로 보이는 이름을 쓴다. 버튼 툴팁은 영어에서 'Subtitles/closed captions'
+    // 라서 메뉴의 'Subtitles/CC' 와 다르다.
+    if (anchor) setCapName(labelOf(anchor));
 
     /* 유튜브는 메뉴를 만든 뒤에도 항목을 다시 구성한다. 그때 우리 항목이 뒤로
        밀리므로, 한 번 넣고 마는 대신 매번 '자막' 바로 다음인지 확인하고 옮긴다. */
@@ -1996,18 +2033,21 @@
       return;
     }
     const src = found.anchor;
+    const srcTitle = src.querySelector('.ytListItemViewModelTitle');
+    if (srcTitle) setCapName(srcTitle.textContent);
 
     // 창은 열 때마다 새로 만들어지므로, 우리 행이 이 창에 없으면 새 본을 떠서 다시 만든다
     if (!S.mItem || !menu.contains(S.mItem)) {
       S.mTpl = mClone(src);
       S.mItem = mRow({
-        title: '자막 2',
+        title: name2(),
         value: currentLabel(),
         chevron: true,
         icon: M_ICON.subs,
         onSelect: mOpen
       });
       S.mItem.classList.add('yds-mitem');
+      nameEl(S.mItem.querySelector('.ytListItemViewModelTitle'));
     }
 
     if (S.mItem.previousElementSibling !== found.anchor) {
@@ -2109,7 +2149,7 @@
     const P = S.mPanel;
     if (!P) return;
     const key = P.stack[P.stack.length - 1];
-    P.title.textContent = key === 'opts' ? '표시 옵션' : (key === 'trans' ? '자동 번역' : '자막 2');
+    P.title.textContent = key === 'opts' ? '표시 옵션' : (key === 'trans' ? '자동 번역' : name2());
     const L = P.list;
     L.textContent = '';
 

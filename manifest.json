@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube 이중 자막",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "description": "유튜브 플레이어 설정(톱니바퀴) 메뉴에 '자막 2'를 추가해 두 개의 자막을 동시에 표시합니다.",
   "browser_specific_settings": {
     "gecko": {
