@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "YouTube 이중 자막",
-  "version": "1.21.0",
-  "description": "유튜브 플레이어 설정(톱니바퀴) 메뉴에 '자막 2'를 추가해 두 개의 자막을 동시에 표시합니다.",
+  "default_locale": "en",
+  "name": "__MSG_extName__",
+  "version": "1.22.0",
+  "description": "__MSG_extDescription__",
   "browser_specific_settings": {
     "gecko": {
       "id": "youtube-dual-subtitles@gybeo",
@@ -25,7 +26,7 @@
     "*://m.youtube.com/*"
   ],
   "action": {
-    "default_title": "YouTube 이중 자막",
+    "default_title": "__MSG_extName__",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "48": "icons/icon-48.png",

@@ -24,6 +24,9 @@ const UI_LANG = (() => {
   return YDS_I18N.pick(lang || navigator.language);
 })();
 
+// 날짜·글꼴에 쓰는 지역 코드 (한자는 언어마다 글꼴이 달라서 zh-CN 까지 적어 준다)
+const LOCALE = { ko: 'ko-KR', ja: 'ja-JP', zh: 'zh-CN' }[UI_LANG];
+
 function T(key, n) {
   const text = YDS_I18N[UI_LANG][key];
   return n == null ? text : text.replace('{n}', n);
@@ -31,16 +34,16 @@ function T(key, n) {
 
 // popup.html 의 문구를 바꾼다
 function applyTexts() {
-  document.documentElement.lang = UI_LANG;
+  document.documentElement.lang = LOCALE || UI_LANG;
   document.title = T('title');
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.dataset.i18n);
   document.getElementById('diagText').setAttribute('aria-label', T('diagTextLabel'));
 }
 
-// 콘텐츠 스크립트가 남긴 진단 문장. 한국어로 기록되므로 영어 화면에서는 옮겨 보여 준다.
+// 콘텐츠 스크립트가 남긴 진단 문장. 한국어로 기록되므로 다른 언어 화면에서는 옮겨 보여 준다.
 function diagText(s) {
   let out = String(s);
-  if (UI_LANG === 'en') for (const [re, to] of YDS_I18N.diagEn) out = out.replace(re, to);
+  if (UI_LANG !== 'ko') for (const d of YDS_I18N.diag) out = out.replace(d.re, d[UI_LANG]);
   return out;
 }
 
@@ -208,7 +211,7 @@ function renderDiag(hasPerm) {
 
   if (state.videoId) row(dl, T('dVideo'), state.videoId);
   if (state.error) row(dl, T('dError'), diagText(state.error), 'bad');
-  if (state.at) row(dl, T('dUpdated'), new Date(state.at).toLocaleTimeString(UI_LANG === 'ko' ? 'ko-KR' : undefined));
+  if (state.at) row(dl, T('dUpdated'), new Date(state.at).toLocaleTimeString(LOCALE));
 }
 
 function renderNote() {

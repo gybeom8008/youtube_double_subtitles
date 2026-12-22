@@ -1820,7 +1820,7 @@
     const wanted = subtitleLabel();
 
     let anchor = wanted ? items.find(it => labelOf(it) === wanted) : null;
-    if (!anchor) anchor = items.find(it => /자막|subtitle|caption|cc/i.test(labelOf(it)));
+    if (!anchor) anchor = items.find(it => /자막|字幕|subtitle|caption|cc/i.test(labelOf(it)));
     // 메뉴에 실제로 보이는 이름을 쓴다. 버튼 툴팁은 영어에서 'Subtitles/closed captions'
     // 라서 메뉴의 'Subtitles/CC' 와 다르다.
     if (anchor) setCapName(labelOf(anchor));
@@ -1958,7 +1958,7 @@
       const t = titleOf(r);
       if (t && cc.indexOf(t) === 0 && (!best || t.length > titleOf(best).length)) best = r;
     }
-    if (!best) best = rows.find(r => /자막|caption|subtitle|\bcc\b/i.test(titleOf(r))) || null;
+    if (!best) best = rows.find(r => /자막|字幕|caption|subtitle|\bcc\b/i.test(titleOf(r))) || null;
     return { anchor: best, rows: rows };
   }
 

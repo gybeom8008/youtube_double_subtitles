@@ -13,6 +13,10 @@ Set-Location -Path $PSScriptRoot
 # 패키지에 넣을 항목 (manifest.json 은 반드시 압축 파일 최상위에 있어야 한다)
 $include = @(
     'manifest.json',
+    '_locales\ko\messages.json',
+    '_locales\en\messages.json',
+    '_locales\ja\messages.json',
+    '_locales\zh_CN\messages.json',
     'shared\i18n.js',
     'content\page-bridge.js',
     'content\dual-subs.js',
