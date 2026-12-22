@@ -42,7 +42,7 @@ var YDS_I18N = {
     sfxSmall: ' · 작게',
     sfxMissing: ' (이 영상에 없음)',
     sfxTranslated: ' (번역)',
-    warnRefused: '유튜브 서버에서 자막 불러오기가 거부되었습니다. 자막을 지나치게 자주 요청했을 수 있습니다.',
+    warnRefused: '유튜브 서버에서 자막 불러오기가 거부되었습니다. 자막을 너무 자주 요청했을 수 있습니다.',
     warnFailed: '자막을 불러오지 못했습니다.',
     sfxLoading: ' · 불러오는 중',
 

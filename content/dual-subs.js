@@ -1783,6 +1783,9 @@
     if (!text) return;
     const tip = mk('div', 'yds-tip', text);
     tip.setAttribute('role', 'tooltip');
+    // 글꼴은 느낌표 옆 메뉴 글자와 똑같이 맞춘다 (말풍선은 메뉴 밖에 있어 물려받지 못한다)
+    const f = getComputedStyle(icon.parentNode);
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing']) tip.style[k] = f[k];
     // 전체 화면에서는 플레이어 안에 있어야 보인다
     const host = document.fullscreenElement || document.body;
     host.appendChild(tip);
