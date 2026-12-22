@@ -42,7 +42,8 @@ var YDS_I18N = {
     sfxSmall: ' · 작게',
     sfxMissing: ' (이 영상에 없음)',
     sfxTranslated: ' (번역)',
-    sfxWait: ' · {n}초 후 재시도',
+    sfxWait: ' · {n}초 후',
+    sfxRefused: ' · 유튜브가 거절함',
     sfxLoading: ' · 불러오는 중',
 
     // 설정창
@@ -105,6 +106,7 @@ var YDS_I18N = {
     sfxMissing: ' (not in this video)',
     sfxTranslated: ' (translated)',
     sfxWait: ' · retry in {n}s',
+    sfxRefused: ' · refused by YouTube',
     sfxLoading: ' · Loading',
 
     title: 'Dual Subtitles for YouTube',
@@ -165,6 +167,7 @@ var YDS_I18N = {
     sfxMissing: '（この動画にはありません）',
     sfxTranslated: '（翻訳）',
     sfxWait: ' · {n}秒後に再試行',
+    sfxRefused: ' · YouTube が拒否',
     sfxLoading: ' · 読み込み中',
 
     title: 'デュアル字幕 for YouTube',
@@ -226,6 +229,7 @@ var YDS_I18N = {
     sfxMissing: '（此视频中没有）',
     sfxTranslated: '（翻译）',
     sfxWait: ' · {n} 秒后重试',
+    sfxRefused: ' · 被 YouTube 拒绝',
     sfxLoading: ' · 正在加载',
 
     title: '双字幕 for YouTube',
@@ -265,10 +269,6 @@ var YDS_I18N = {
   /* 콘텐츠 스크립트가 남긴 진단 문장(한국어)을 '상태 보기'에 다른 언어로 보여 줄 때 쓴다.
      보고서에는 원문을 그대로 넣으므로, 여기에 없는 문장은 한국어로 보일 뿐이다. */
   diag: [
-    { re: /번역 실패/g,
-      en: 'Translation failed',
-      ja: '翻訳に失敗しました',
-      zh: '翻译失败' },
     { re: /데스크톱/g,
       en: 'Desktop',
       ja: 'デスクトップ',

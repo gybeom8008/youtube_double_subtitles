@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extName__",
-  "version": "1.23.0",
+  "version": "1.22.2",
   "description": "__MSG_extDescription__",
   "browser_specific_settings": {
     "gecko": {
@@ -10,7 +10,7 @@
       "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
-          "websiteContent"
+          "none"
         ]
       }
     },
