@@ -17,6 +17,33 @@ const DEFAULTS = {
   fallbackAsr: true, fallbackTranslate: true
 };
 
+/* 화면에 보이는 문구 (shared/i18n.js). 유튜브 화면 밖이므로 브라우저 언어를 따른다. */
+const UI_LANG = (() => {
+  let lang = '';
+  try { lang = EXT.i18n.getUILanguage(); } catch (e) {}
+  return YDS_I18N.pick(lang || navigator.language);
+})();
+
+function T(key, n) {
+  const text = YDS_I18N[UI_LANG][key];
+  return n == null ? text : text.replace('{n}', n);
+}
+
+// popup.html 의 문구를 바꾼다
+function applyTexts() {
+  document.documentElement.lang = UI_LANG;
+  document.title = T('title');
+  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.dataset.i18n);
+  document.getElementById('diagText').setAttribute('aria-label', T('diagTextLabel'));
+}
+
+// 콘텐츠 스크립트가 남긴 진단 문장. 한국어로 기록되므로 영어 화면에서는 옮겨 보여 준다.
+function diagText(s) {
+  let out = String(s);
+  if (UI_LANG === 'en') for (const [re, to] of YDS_I18N.diagEn) out = out.replace(re, to);
+  return out;
+}
+
 let cfg = Object.assign({}, DEFAULTS);
 let state = null;
 
@@ -65,7 +92,7 @@ function opt(parent, value, text) {
 function renderLangs() {
   const sel = $('lang');
   sel.textContent = '';
-  opt(sel, 'off', '사용 안함');
+  opt(sel, 'off', T('off'));
 
   const tracks = (state && state.tracks) || [];
   const trans = (state && state.translations) || [];
@@ -87,7 +114,7 @@ function renderLangs() {
 
   if (here.length) {
     const g = document.createElement('optgroup');
-    g.label = '이 영상에 자막이 있는 언어';
+    g.label = T('langsHere');
     for (const h of here) opt(g, h.code, h.name);
     sel.appendChild(g);
   }
@@ -95,7 +122,7 @@ function renderLangs() {
   const rest = trans.filter(t => !here.some(h => h.code === t.code));
   if (rest.length) {
     const g = document.createElement('optgroup');
-    g.label = '그 밖의 언어';
+    g.label = T('langsOther');
     for (const t of rest) opt(g, t.code, t.name);
     sel.appendChild(g);
   }
@@ -109,7 +136,7 @@ function renderLangs() {
   if (found) {
     sel.value = found.value;
   } else {
-    opt(sel, want, (nameOf(want) || want) + ' (목록에 없음)');
+    opt(sel, want, (nameOf(want) || want) + T('notInList'));
     sel.value = want;
   }
 }
@@ -128,68 +155,68 @@ function renderDiag(hasPerm) {
   dl.textContent = '';
 
   if (hasPerm !== null) {
-    row(dl, '호스트 권한', hasPerm ? '허용됨' : '없음', hasPerm ? 'ok' : 'bad');
+    row(dl, T('dPerm'), hasPerm ? T('dPermYes') : T('dPermNo'), hasPerm ? 'ok' : 'bad');
   }
 
   if (!state) {
-    row(dl, '상태', '유튜브 영상 페이지를 연 적이 없습니다', 'bad');
+    row(dl, T('dState'), T('dNever'), 'bad');
     return;
   }
 
   const yn = (b, y, n) => [b ? y : n, b ? 'ok' : 'bad'];
   let a;
 
-  a = yn(state.player, '감지됨', '없음');
-  row(dl, '플레이어', a[0] + (state.platform ? ' · ' + state.platform : ''), a[1]);
+  a = yn(state.player, T('dPlayerYes'), T('dPlayerNo'));
+  row(dl, T('dPlayer'), a[0] + (state.platform ? ' · ' + diagText(state.platform) : ''), a[1]);
 
-  a = yn(state.injected, '삽입됨', '삽입 안 됨');
-  row(dl, "'자막 2' 항목", a[0], a[1]);
+  a = yn(state.injected, T('dItemYes'), T('dItemNo'));
+  row(dl, T('dItem'), a[0], a[1]);
 
   if (state.injected) {
-    a = yn(state.anchored, "'자막' 바로 아래", '맨 끝 (기준 못 찾음)');
-    row(dl, '항목 위치', a[0], a[1]);
+    a = yn(state.anchored, T('dPosYes'), T('dPosNo'));
+    row(dl, T('dPos'), a[0], a[1]);
   }
 
   const n = state.tracks ? state.tracks.length : 0;
-  row(dl, '자막 트랙', n + '개', n ? 'ok' : 'bad');
-  if (state.source) row(dl, '읽은 경로', state.source);
+  row(dl, T('dTracks'), T('dCount', n), n ? 'ok' : 'bad');
+  if (state.source) row(dl, T('dSource'), state.source);
   const pb = state.probe || {};
   if (pb.prState) {
-    row(dl, '플레이어 응답', pb.prState, /자막 목록 있음/.test(pb.prState) ? 'ok' : 'bad');
+    row(dl, T('dResponse'), diagText(pb.prState), /자막 목록 있음/.test(pb.prState) ? 'ok' : 'bad');
   }
-  if (pb.exception) row(dl, '스크립트 예외', pb.exception, 'bad');
+  if (pb.exception) row(dl, T('dException'), pb.exception, 'bad');
 
-  if (state.track1) row(dl, '자막 1 소스', state.track1);
-  row(dl, '자막 2 줄수', (state.cues || 0) + '줄', state.cues ? 'ok' : 'bad');
-  if (state.format) row(dl, '자막 형식', state.format);
+  if (state.track1) row(dl, T('dTrack1'), diagText(state.track1));
+  row(dl, T('dCues'), T('dLines', state.cues || 0), state.cues ? 'ok' : 'bad');
+  if (state.format) row(dl, T('dFormat'), state.format);
   if (state.via) {
-    row(dl, '요청 경로', state.via === 'page' ? '페이지 fetch' : '확장 fetch');
+    row(dl, T('dVia'), state.via === 'page' ? T('dViaPage') : T('dViaExt'));
   }
-  if (state.reqParams) row(dl, '우리 요청 파라미터', state.reqParams);
+  if (state.reqParams) row(dl, T('dOurParams'), state.reqParams);
   if (state.observed) {
-    row(dl, '유튜브 요청 파라미터', state.observed);
+    row(dl, T('dYtParams'), state.observed);
     // 유튜브만 쓰는 파라미터가 있으면 그게 실패 원인일 가능성이 높다
     const ours = new Set(String(state.reqParams || '').split(','));
     const extra = String(state.observed).split(',').filter(k => k && !ours.has(k));
-    if (extra.length) row(dl, '유튜브에만 있는 것', extra.join(','), 'bad');
+    if (extra.length) row(dl, T('dYtOnly'), extra.join(','), 'bad');
   } else {
-    row(dl, '유튜브 요청', '아직 못 봄 (자막을 한 번 켜 보세요)');
+    row(dl, T('dYtReq'), T('dYtReqNone'));
   }
 
-  a = yn(state.active, '켜짐 (두 줄 표시)', '꺼짐');
-  row(dl, '이중 자막', a[0], a[1]);
+  a = yn(state.active, T('dActiveYes'), T('dActiveNo'));
+  row(dl, T('dActive'), a[0], a[1]);
 
-  if (state.videoId) row(dl, '영상 ID', state.videoId);
-  if (state.error) row(dl, '오류', state.error, 'bad');
-  if (state.at) row(dl, '갱신', new Date(state.at).toLocaleTimeString('ko-KR'));
+  if (state.videoId) row(dl, T('dVideo'), state.videoId);
+  if (state.error) row(dl, T('dError'), diagText(state.error), 'bad');
+  if (state.at) row(dl, T('dUpdated'), new Date(state.at).toLocaleTimeString(UI_LANG === 'ko' ? 'ko-KR' : undefined));
 }
 
 function renderNote() {
   const note = $('note');
   if (!state || !state.player) {
-    note.textContent = '유튜브 영상 페이지를 열면 언어 목록이 채워집니다.';
+    note.textContent = T('noteOpenVideo');
   } else if (!state.tracks || !state.tracks.length) {
-    note.textContent = '이 영상에서 사용할 수 있는 자막을 찾지 못했습니다.';
+    note.textContent = T('noteNoTracks');
   } else {
     note.textContent = '';
   }
@@ -313,12 +340,12 @@ $('copyDiag').addEventListener('click', () => {
   const fallback = () => {
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e) {}
-    showCopyMsg(ok ? '복사했습니다.' : '아래 글을 길게 눌러 전체 선택 후 복사하세요.');
+    showCopyMsg(ok ? T('copied') : T('copyManually'));
   };
 
   try {
     navigator.clipboard.writeText(text)
-      .then(() => showCopyMsg('복사했습니다.'), fallback);
+      .then(() => showCopyMsg(T('copied')), fallback);
   } catch (e) {
     fallback();
   }
@@ -329,7 +356,7 @@ $('toggleDiag').addEventListener('click', () => {
   const open = dl.hidden;
   dl.hidden = !open;
   $('toggleDiag').setAttribute('aria-expanded', String(open));
-  $('toggleDiag').textContent = open ? '상태 숨기기' : '상태 보기';
+  $('toggleDiag').textContent = open ? T('hideDiag') : T('showDiag');
 });
 
 EXT.storage.onChanged.addListener((changes, area) => {
@@ -338,6 +365,8 @@ EXT.storage.onChanged.addListener((changes, area) => {
   if (changes[STATE_KEY]) state = changes[STATE_KEY].newValue || null;
   if (changes[KEY] || changes[STATE_KEY]) renderAll();
 });
+
+applyTexts();
 
 Promise.resolve(EXT.storage.local.get([KEY, STATE_KEY]))
   .then(res => {

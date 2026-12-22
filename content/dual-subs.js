@@ -28,6 +28,19 @@
   };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
+  /* 메뉴에 보이는 문구 (shared/i18n.js). 유튜브 메뉴 안에 들어가므로 브라우저 언어가 아니라
+     유튜브 표시 언어를 따른다. 데스크톱·모바일 모두 <html lang> 에 적혀 있다. */
+  function T(key, n) {
+    const lang = document.documentElement.lang || navigator.language;
+    const text = YDS_I18N[YDS_I18N.pick(lang)][key];
+    return n == null ? text : text.replace('{n}', n);
+  }
+
+  // '표시 옵션' 항목에 보일 현재 값
+  function optionsSummary() {
+    return T(cfg.layout === 'side' ? 'side' : 'stacked') + (cfg.small ? T('sfxSmall') : '');
+  }
+
   let cfg = Object.assign({}, DEFAULTS);
 
   const S = {
@@ -446,7 +459,7 @@
         lang: t.languageCode || '',
         kind: t.kind || '',
         translatable: !!t.isTranslatable,
-        name: textOf(t.name) || t.languageCode || '자막'
+        name: textOf(t.name) || t.languageCode || T('subtitles')
       }));
 
     S.translations = (data.translationLanguages || [])
@@ -1152,11 +1165,11 @@
 
   function currentLabel() {
     const p = S.pref;
-    if (!S.tracks.length) return '자막 없음';
-    if (!p) return '사용 안함';
+    if (!S.tracks.length) return T('noTracks');
+    if (!p) return T('off');
     const r = resolvePref();
-    if (!r) return langName(p.lang) + ' (이 영상에 없음)';
-    if (r.tlang) return langName(r.tlang) + ' (번역)';
+    if (!r) return langName(p.lang) + T('sfxMissing');
+    if (r.tlang) return langName(r.tlang) + T('sfxTranslated');
     return r.track.name;
   }
 
@@ -1166,8 +1179,8 @@
     const base = currentLabel();
     if (!S.pref || S.cues) return base;
     const left = blockedFor();
-    if (left > 0) return base + ' · ' + Math.ceil(left / 1000) + '초 후';
-    if (S.loading2) return base + ' · 불러오는 중';
+    if (left > 0) return base + T('sfxWait', Math.ceil(left / 1000));
+    if (S.loading2) return base + T('sfxLoading');
     return base;
   }
 
@@ -1421,7 +1434,7 @@
      유튜브 화면 언어가 영어면 'Subtitles/CC 2' 처럼 메뉴 언어와 저절로 맞는다.
      아직 '자막' 항목을 못 찾았으면 '자막 2'. */
   function name2() {
-    return (S.capName || '자막') + ' 2';
+    return (S.capName || T('subtitles')) + ' 2';
   }
 
   /* '자막 2' 이름을 보여 주는 요소를 기억해 둔다. 처음 만들 때는 아직 문서에 없어서
@@ -1518,7 +1531,7 @@
     const panel = mk('div', 'ytp-panel yds-panel');
     const header = mk('div', 'ytp-panel-header');
     const back = mk('button', 'ytp-button ytp-panel-back-button');
-    back.setAttribute('aria-label', '뒤로');
+    back.setAttribute('aria-label', T('back'));
     back.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -1541,14 +1554,14 @@
     const list = panel.querySelector('.ytp-panel-menu');
 
     list.appendChild(menuRow({
-      label: '표시 옵션',
+      label: T('options'),
       haspopup: true,
-      value: (cfg.layout === 'side' ? '좌우' : '위아래') + (cfg.small ? ' · 작게' : ''),
+      value: optionsSummary(),
       onSelect: () => pushPanel('opts')
     }));
 
-    list.appendChild(sectionRow('언어'));
-    list.appendChild(langRow('사용 안함', !S.pref, () => choose(null)));
+    list.appendChild(sectionRow(T('language')));
+    list.appendChild(langRow(T('off'), !S.pref, () => choose(null)));
 
     for (const t of S.tracks) {
       const on = isChosenTrack(t);
@@ -1561,9 +1574,9 @@
       const rr = resolvePref();
       const on = !!rr && !!rr.tlang;
       list.appendChild(menuRow({
-        label: '자동 번역',
+        label: T('autoTranslate'),
         haspopup: true,
-        value: on ? currentLabel().replace(' (번역)', '') : '',
+        value: on ? langName(rr.tlang) : '',
         onSelect: () => pushPanel('trans')
       }));
     }
@@ -1571,7 +1584,7 @@
   }
 
   function buildOptionsPanel() {
-    const panel = panelSkeleton('표시 옵션');
+    const panel = panelSkeleton(T('options'));
     const list = panel.querySelector('.ytp-panel-menu');
 
     const setLayout = v => {
@@ -1582,10 +1595,10 @@
       updateItemLabel();
     };
 
-    list.appendChild(sectionRow('배치'));
-    list.appendChild(langRow('위아래로 배치', cfg.layout !== 'side',
+    list.appendChild(sectionRow(T('layout')));
+    list.appendChild(langRow(T('stacked'), cfg.layout !== 'side',
       () => setLayout('stacked')));
-    list.appendChild(langRow('좌우로 나란히 배치', cfg.layout === 'side',
+    list.appendChild(langRow(T('side'), cfg.layout === 'side',
       () => setLayout('side')));
 
     const setAsr = v => {
@@ -1595,15 +1608,15 @@
       rebuildPanels();
     };
 
-    list.appendChild(sectionRow('자동 생성 자막 (자막 1·2 공통)'));
-    list.appendChild(langRow('한 줄씩 표시', cfg.asrMode !== 'word',
+    list.appendChild(sectionRow(T('unitBoth')));
+    list.appendChild(langRow(T('byLine'), cfg.asrMode !== 'word',
       () => setAsr('line')));
-    list.appendChild(langRow('한 단어씩 실시간 표시', cfg.asrMode === 'word',
+    list.appendChild(langRow(T('byWord'), cfg.asrMode === 'word',
       () => setAsr('word')));
 
-    list.appendChild(sectionRow('글자 크기'));
+    list.appendChild(sectionRow(T('size')));
     list.appendChild(menuRow({
-      label: '글자 크기 줄이기',
+      label: T('smaller'),
       role: 'menuitemcheckbox',
       toggle: true,
       checked: cfg.small,
@@ -1620,7 +1633,7 @@
   }
 
   function buildTransPanel() {
-    const panel = panelSkeleton('자동 번역');
+    const panel = panelSkeleton(T('autoTranslate'));
     const list = panel.querySelector('.ytp-panel-menu');
     for (const tl of S.translations) {
       const on = isChosenTranslation(tl.code);
@@ -2086,7 +2099,7 @@
     const head = mk('div', 'yds-mhead');
     const back = mk('button', 'yds-mbackbtn');
     back.type = 'button';
-    back.setAttribute('aria-label', '뒤로');
+    back.setAttribute('aria-label', T('back'));
     back.appendChild(M_ICON.back());
     back.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); mPop(); });
     const title = mk('span', 'yds-mtitle');
@@ -2149,19 +2162,19 @@
     const P = S.mPanel;
     if (!P) return;
     const key = P.stack[P.stack.length - 1];
-    P.title.textContent = key === 'opts' ? '표시 옵션' : (key === 'trans' ? '자동 번역' : name2());
+    P.title.textContent = key === 'opts' ? T('options') : (key === 'trans' ? T('autoTranslate') : name2());
     const L = P.list;
     L.textContent = '';
 
     if (key === 'main') {
       L.appendChild(mRow({
-        title: '표시 옵션',
-        value: (cfg.layout === 'side' ? '좌우' : '위아래') + (cfg.small ? ' · 작게' : ''),
+        title: T('options'),
+        value: optionsSummary(),
         chevron: true,
         onSelect: () => mPush('opts')
       }));
-      L.appendChild(mSection('언어'));
-      L.appendChild(mRow({ title: '사용 안함', radio: true, checked: !S.pref,
+      L.appendChild(mSection(T('language')));
+      L.appendChild(mRow({ title: T('off'), radio: true, checked: !S.pref,
                            onSelect: () => mChoose(null) }));
       for (const t of S.tracks) {
         const on = isChosenTrack(t);
@@ -2172,26 +2185,26 @@
         const rr = resolvePref();
         const on = !!rr && !!rr.tlang;
         L.appendChild(mRow({
-          title: '자동 번역',
-          value: on ? currentLabel().replace(' (번역)', '') : '',
+          title: T('autoTranslate'),
+          value: on ? langName(rr.tlang) : '',
           chevron: true,
           onSelect: () => mPush('trans')
         }));
       }
     } else if (key === 'opts') {
       const setAndRedraw = fn => () => { fn(); saveCfg(); mRender(); };
-      L.appendChild(mSection('배치'));
-      L.appendChild(mRow({ title: '위아래로 배치', radio: true, checked: cfg.layout !== 'side',
+      L.appendChild(mSection(T('layout')));
+      L.appendChild(mRow({ title: T('stacked'), radio: true, checked: cfg.layout !== 'side',
         onSelect: setAndRedraw(() => { cfg.layout = 'stacked'; applyStyleCfg(); }) }));
-      L.appendChild(mRow({ title: '좌우로 나란히 배치', radio: true, checked: cfg.layout === 'side',
+      L.appendChild(mRow({ title: T('side'), radio: true, checked: cfg.layout === 'side',
         onSelect: setAndRedraw(() => { cfg.layout = 'side'; applyStyleCfg(); }) }));
-      L.appendChild(mSection('자동 생성 자막 (자막 1·2 공통)'));
-      L.appendChild(mRow({ title: '한 줄씩 표시', radio: true, checked: cfg.asrMode !== 'word',
+      L.appendChild(mSection(T('unitBoth')));
+      L.appendChild(mRow({ title: T('byLine'), radio: true, checked: cfg.asrMode !== 'word',
         onSelect: setAndRedraw(() => { cfg.asrMode = 'line'; S.track1Key = ''; }) }));
-      L.appendChild(mRow({ title: '한 단어씩 실시간 표시', radio: true, checked: cfg.asrMode === 'word',
+      L.appendChild(mRow({ title: T('byWord'), radio: true, checked: cfg.asrMode === 'word',
         onSelect: setAndRedraw(() => { cfg.asrMode = 'word'; S.track1Key = ''; }) }));
-      L.appendChild(mSection('글자 크기'));
-      L.appendChild(mRow({ title: '글자 크기 줄이기', value: cfg.small ? '켜짐' : '꺼짐',
+      L.appendChild(mSection(T('size')));
+      L.appendChild(mRow({ title: T('smaller'), value: cfg.small ? T('on') : T('offState'),
         onSelect: setAndRedraw(() => { cfg.small = !cfg.small; updateFont(); }) }));
     } else if (key === 'trans') {
       for (const tl of S.translations) {
