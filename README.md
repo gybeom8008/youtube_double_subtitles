@@ -108,6 +108,18 @@ web-ext sign --api-key=<AMO 키> --api-secret=<AMO 비밀키> --channel=unlisted
 > (설정값은 `storage.local` 에 기기 안에만 저장되며 외부로 나가지 않습니다.)
 > 이 키를 빼면 업로드가 `The "data_collection_permissions" property is missing.` 로 거부됩니다.
 
+**GitHub 에서 올리기** — 저장소의 **Actions → AMO 업로드 → Run workflow** 에서 고릅니다.
+자동으로는 실행되지 않습니다.
+
+| 할 일 | 결과 |
+|---|---|
+| 키 확인만 | 아무것도 올리지 않고 API 키와 버전 번호만 점검 |
+| 직접 배포 | 서명된 xpi 를 실행 결과의 Artifacts 에서 내려받음 |
+| 공개 | AMO 에 공개 버전으로 올림 (기존 사용자에게 업데이트됨) |
+
+저장소 Secrets 에 `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` 이 있어야 합니다. AMO 는 한 번 쓴 버전 번호를
+다시 쓸 수 없으므로, 직접 배포로 올린 번호는 공개용으로 쓸 수 없습니다.
+
 **B. 서명 검사 끄기** (Developer Edition / ESR / Nightly 에서만 동작)
 
 1. `about:config` → `xpinstall.signatures.required` 를 `false` 로
@@ -219,6 +231,8 @@ popup/popup.js         팝업 로직 (storage 로만 통신)
 icons/icon-*.png       확장 아이콘 (48 / 96 / 128)
 icons/icon.svg         아이콘 도안 원본 (패키지에는 미포함)
 build.ps1              .xpi 패키징
+tools/amo-check.mjs    AMO 에 올리기 전 API 키·버전 번호 점검
+.github/workflows/amo.yml  AMO 업로드 (직접 실행할 때만 동작)
 tools/make-icons.ps1   icon.svg 도안대로 PNG 재생성
 ```
 

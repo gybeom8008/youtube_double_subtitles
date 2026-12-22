@@ -1,0 +1,82 @@
+# Firefox 부가 기능 사이트(AMO)에 올리기
+#
+# 자동으로는 실행되지 않는다. Actions 탭 → AMO 업로드 → Run workflow 에서 고른다.
+#   - 키 확인만: 아무것도 올리지 않고 API 키와 버전 번호만 점검한다
+#   - 직접 배포: 서명된 xpi 를 만든다. 실행 결과 페이지의 Artifacts 에서 내려받는다
+#   - 공개:     AMO 에 공개 버전으로 올린다. 기존 사용자에게 업데이트된다
+#
+# 필요한 Secret: AMO_JWT_ISSUER, AMO_JWT_SECRET
+name: AMO 업로드
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 할 일
+        type: choice
+        required: true
+        default: 키 확인만
+        options:
+          - 키 확인만
+          - 직접 배포
+          - 공개
+
+permissions:
+  contents: read
+
+concurrency: amo
+
+jobs:
+  amo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TOOL: web-ext@10.10.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      # build.ps1 의 목록과 같은 파일만 모은다
+      - name: 파일 모으기
+        run: |
+          mkdir stage
+          cp -r manifest.json _locales shared content popup icons stage/
+          rm stage/icons/icon.svg
+          find stage -type f | sort
+
+      - name: 검사
+        run: npx --yes "$TOOL" lint --source-dir stage
+
+      - name: 키와 버전 확인
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: node tools/amo-check.mjs ${{ inputs.target != '키 확인만' && '--upload' || '' }}
+
+      - name: 직접 배포용 서명
+        if: inputs.target == '직접 배포'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: npx --yes "$TOOL" sign --source-dir stage --artifacts-dir signed --channel unlisted
+
+      - name: 서명된 xpi 보관
+        if: inputs.target == '직접 배포'
+        uses: actions/upload-artifact@v6
+        with:
+          name: signed-xpi
+          path: signed/*.xpi
+          if-no-files-found: error
+
+      # 공개 버전은 심사가 오래 걸릴 수 있어 승인을 기다리지 않고 끝낸다
+      - name: 공개 버전 올리기
+        if: inputs.target == '공개'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: npx --yes "$TOOL" sign --source-dir stage --artifacts-dir signed --channel listed --approval-timeout 0
