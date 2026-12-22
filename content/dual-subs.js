@@ -3,6 +3,7 @@
    - 톱니바퀴 > '자막' 바로 아래에 '자막 2' 항목을 추가한다.
    - 자막 1: 유튜브가 그리는 자막을 그대로 읽어와 오버레이에 옮겨 그린다.
    - 자막 2: timedtext(json3)를 직접 받아 currentTime 에 맞춰 그린다.
+     유튜브가 자동 번역을 거절하면 원문을 받아 직접 번역한다.
    --------------------------------------------------------------- */
 (() => {
   'use strict';
@@ -94,11 +95,12 @@
     cueCache: new Map(),  // 영상별로 받아 둔 자막 (같은 트랙은 한 번만 요청)
     blockedUntil: 0,      // 유튜브 요청 제한(429)이 풀리는 시각
     blockLevel: 0,
+    trBlockedUntil: 0,    // 유튜브 자동 번역을 다시 시도해 볼 시각 (그 전에는 직접 번역한다)
     retryTimer: 0,
     diag: {
       injected: false, anchored: false, source: '', format: '',
       via: '', reqParams: '', observed: '', track1: '', platform: '', error: '',
-      prState: '', exception: '', t1From: '', t2: '', rebased: false
+      prState: '', exception: '', t1From: '', t2: '', rebased: false, tr: ''
     },
     lastSig: ''
   };
@@ -169,6 +171,7 @@
       track1: S.diag.track1,
       t2: S.diag.t2,
       rebased: S.diag.rebased,
+      tr: S.diag.tr,
       blockedUntil: blockedFor()
         ? new Date(S.blockedUntil).toLocaleTimeString('ko-KR') : '',
       platform: S.diag.platform,
@@ -182,7 +185,7 @@
       probe: probe()
     };
     const sig = [st.player, st.menu, st.injected, st.anchored, st.videoId, st.source,
-                 st.format, st.via, st.reqParams, st.observed, st.track1, st.t2, st.rebased, st.blockedUntil, st.platform,
+                 st.format, st.via, st.reqParams, st.observed, st.track1, st.t2, st.rebased, st.tr, st.blockedUntil, st.platform,
                  st.error, st.active, st.cues,
                  st.tracks.length, st.translations.length,
                  JSON.stringify(st.probe)].join('|');
@@ -762,7 +765,12 @@
       }
     }
 
-    if (err.status === 429) noteRateLimit();
+    if (err.status === 429) {
+      /* 유튜브는 자동 번역(tlang) 요청만 따로 제한한다. 원문 자막은 이때도 받을 수 있으므로
+         번역 요청만 한동안 멈추고, 나머지 요청은 막지 않는다. */
+      if (urlParam(url, 'tlang')) S.trBlockedUntil = Date.now() + TR_PAUSE;
+      else noteRateLimit();
+    }
     throw err;
   }
 
@@ -904,6 +912,135 @@
     return tidyCues(cues);
   }
 
+  /* ---- 직접 번역 ----
+     유튜브의 자동 번역은 요청을 자주 거절한다(429). 유튜브 자체 메뉴에서 골라도 안 나온다.
+     그럴 때는 원문 자막을 받아 구글 번역으로 직접 번역한다.
+     보내는 것은 자막 글과 언어 코드뿐이고, 쿠키와 영상 주소는 보내지 않는다. */
+  const TR_URL = 'https://translate.googleapis.com/translate_a/t';
+  const TR_PAUSE = 30 * 60 * 1000;   // 거절당한 뒤 유튜브 자동 번역을 다시 시도하기까지
+  const TR_AHEAD = 20;               // 번역이 이만큼(초)도 안 남았으면 다음 묶음을 받는다
+  const TR_SPAN = 180;               // 한 번에 번역해 둘 길이(초)
+  const TR_MAX_CUES = 80;
+  const TR_MAX_CHARS = 4000;
+
+  async function fetchTranslated(baseUrl, tlang, who) {
+    let why = '최근에 거절됨';
+    if (Date.now() >= S.trBlockedUntil) {
+      try {
+        const cues = await fetchCues(baseUrl, tlang, who);
+        if (who === 't2') S.diag.tr = '유튜브';
+        return cues;
+      } catch (e) {
+        why = errText(e);
+      }
+    }
+    const src = await getCues(baseUrl, null, who);
+    if (who === 't2') S.diag.tr = '직접 번역 (유튜브: ' + why + ')';
+    return ownTranslation(src, baseUrl, tlang);
+  }
+
+  /* 원문 자막으로 '아직 번역 안 된' 자막을 만든다. 글은 재생 위치에 맞춰
+     translateAhead 가 채운다 (긴 영상을 통째로 번역하면 요청만 늘어난다). */
+  function ownTranslation(src, baseUrl, tlang) {
+    const list = urlParam(baseUrl, 'kind') === 'asr' ? joinSentences(src) : src;
+    const out = list.map(c => ({
+      start: c.start,
+      end: c.end,
+      // 문장 중간의 줄바꿈은 번역을 망친다. '- ' 로 시작하는 대화 줄은 나눠 둔다.
+      src: c.text.replace(/\n(?!\s*[-–—])/g, ' '),
+      text: ''
+    }));
+    out.own = { from: sourceCode(urlParam(baseUrl, 'lang')), to: tlang,
+                busy: false, fails: 0, nextAt: 0, checkAt: 0 };
+    return out;
+  }
+
+  // 트랙 언어 코드에는 'en-eEY6OEpapPo' 처럼 덧붙은 값이 있어 앞부분만 쓴다
+  function sourceCode(lang) {
+    const base = String(lang || '').split('-')[0].toLowerCase();
+    if (base === 'zh') return /hant|tw|hk|mo/i.test(lang) ? 'zh-TW' : 'zh-CN';
+    return base || 'auto';
+  }
+
+  /* 자동 생성 자막은 몇 단어씩 잘려 있어 그대로 번역하면 말이 안 된다.
+     문장이 끝나거나, 말이 끊기거나, 충분히 길어질 때까지 이어 붙인다. */
+  function joinSentences(cues) {
+    const out = [];
+    let cur = null;
+    for (const c of cues) {
+      const text = c.text.replace(/\n/g, ' ');
+      const wide = /[\u3040-\u30ff\u3400-\u9fff]/.test(text);
+      if (cur && !/[.?!。？！…]["'”’)]*$/.test(cur.text) &&
+          c.start - cur.end < 1 && c.end - cur.start <= 10 &&
+          cur.text.length + text.length <= (wide ? 45 : 100)) {
+        cur.text += (wide ? '' : ' ') + text;
+        cur.end = c.end;
+      } else {
+        cur = { start: c.start, end: c.end, text: text };
+        out.push(cur);
+      }
+    }
+    return out;
+  }
+
+  // 재생 위치 앞쪽의 번역이 모자라면 한 묶음을 번역한다 (그리는 루프에서 부른다)
+  function translateAhead(cues, t) {
+    const own = cues && cues.own;
+    const now = Date.now();
+    if (!own || own.busy || now < own.checkAt || now < own.nextAt) return;
+    own.checkAt = now + 250;
+
+    let i = 0;
+    while (i < cues.length && (cues[i].end < t || cues[i].done)) i++;
+    if (i >= cues.length || cues[i].start > t + TR_AHEAD) return;
+
+    const batch = [];
+    let chars = 0;
+    for (; i < cues.length && batch.length < TR_MAX_CUES; i++) {
+      const c = cues[i];
+      if (c.start > t + TR_SPAN) break;
+      if (c.done) continue;
+      if (batch.length && chars + c.src.length > TR_MAX_CHARS) break;
+      batch.push(c);
+      chars += c.src.length;
+    }
+
+    own.busy = true;
+    translateTexts(batch.map(c => c.src), own.from, own.to).then(texts => {
+      batch.forEach((c, k) => { c.text = texts[k]; c.done = true; });
+      own.fails = 0;
+      own.nextAt = 0;
+      S.diag.error = '';
+    }).catch(e => {
+      // 5초, 10초, 20초 … 최대 1분씩 쉬었다가 다시 시도한다
+      own.nextAt = Date.now() + Math.min(5000 * Math.pow(2, own.fails++), 60000);
+      S.diag.error = '번역 실패: ' + errText(e);
+      console.warn(TAG, '자막을 번역하지 못했습니다:', e);
+    }).then(() => { own.busy = false; });
+  }
+
+  async function translateTexts(texts, from, to) {
+    const body = new URLSearchParams();
+    for (const x of texts) body.append('q', x);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const res = await fetch(TR_URL + '?client=gtx&format=text&sl=' + encodeURIComponent(from) +
+                              '&tl=' + encodeURIComponent(to), {
+        method: 'POST', body: body, signal: ctl.signal,
+        credentials: 'omit', referrerPolicy: 'no-referrer'
+      });
+      if (!res.ok) throw httpError(res.status, 'translate');
+      const data = await res.json();
+      // 원문 언어를 자동으로 알아내게 하면 [번역, 언어] 쌍으로 온다
+      const out = Array.isArray(data) ? data.map(x => Array.isArray(x) ? x[0] : x) : [];
+      if (out.length !== texts.length) throw new Error('번역 줄 수가 다름');
+      return out.map(cleanText);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /* 같은 트랙은 영상마다 한 번만 받는다. 자막 1·2 가 같은 트랙이면 진행 중인
      요청까지 함께 기다린다. (실패한 건 지워서 나중에 다시 시도할 수 있게 한다)
      캐시는 영상이 바뀔 때 비운다. */
@@ -911,7 +1048,7 @@
     const id = baseUrl + '|' + (tlang || '');
     const hit = S.cueCache.get(id);
     if (hit) return hit;
-    const job = fetchCues(baseUrl, tlang, who).catch(e => {
+    const job = (tlang ? fetchTranslated : fetchCues)(baseUrl, tlang, who).catch(e => {
       S.cueCache.delete(id);
       throw e;
     });
@@ -1057,7 +1194,7 @@
     try {
       const cues = await getCues(t.baseUrl, want.tlang || null, 't1');
       if (token !== S.token1) return;
-      cues.asr = t.kind === 'asr';   // 자동 생성이면 두 줄로 굴린다 (번역본 포함)
+      cues.asr = t.kind === 'asr' && !cues.own;   // 자동 생성이면 두 줄로 굴린다 (번역본 포함)
       S.cues1 = cues;
       S.diag.track1 = desc + ' · ' + cues.length + '줄';
     } catch (e) {
@@ -1177,8 +1314,9 @@
      (아무 표시 없이 자막이 안 나오면 고장 난 것처럼 보이므로). */
   function itemLabel() {
     const base = currentLabel();
-    if (!S.pref || S.cues) return base;
-    const left = blockedFor();
+    if (!S.pref) return base;
+    if (S.cues && !S.cues.own) return base;
+    const left = S.cues ? S.cues.own.nextAt - Date.now() : blockedFor();
     if (left > 0) return base + T('sfxWait', Math.ceil(left / 1000));
     if (S.loading2) return base + T('sfxLoading');
     return base;
@@ -1216,7 +1354,7 @@
     let cues = null;
     try {
       cues = await getCues(r.track.baseUrl, r.tlang, 't2');
-      cues.asr = r.track.kind === 'asr';   // 자동 생성이면 두 줄로 굴린다 (번역본 포함)
+      cues.asr = r.track.kind === 'asr' && !cues.own;   // 자동 생성이면 두 줄로 굴린다 (번역본 포함)
       S.diag.error = '';
     } catch (e) {
       S.diag.error = '자막 2 로드 실패: ' + errText(e);
@@ -1395,7 +1533,11 @@
     // 자막 1 도 자막 2 와 똑같은 방식(cueText: 한 줄씩/한 단어씩)으로 그린다.
     // 데이터가 없을 때만 미러링(syncLine1)이 자막 1 을 채운다.
     const src1 = cuesForLine1();
-    if (src1) setLine(1, lineText(src1, t));
+    if (src1) {
+      if (src1 !== S.cues) translateAhead(src1, t);
+      setLine(1, lineText(src1, t));
+    }
+    translateAhead(S.cues, t);
     setLine(2, lineText(S.cues, t));
   }
 
@@ -2267,7 +2409,7 @@
       clearTimeout(S.retryTimer);
       S.loading2 = false;
       // 지난 영상의 진단 기록이 남아 헷갈리지 않게
-      S.diag.reqParams = ''; S.diag.via = ''; S.diag.format = ''; S.diag.error = '';
+      S.diag.reqParams = ''; S.diag.via = ''; S.diag.format = ''; S.diag.error = ''; S.diag.tr = '';
       S.diag.observed = S.observedUrl ? paramNames(S.observedUrl) : '';
       S.cues = null;
       S.cues1 = null;

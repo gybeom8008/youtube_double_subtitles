@@ -42,7 +42,7 @@ var YDS_I18N = {
     sfxSmall: ' · 작게',
     sfxMissing: ' (이 영상에 없음)',
     sfxTranslated: ' (번역)',
-    sfxWait: ' · {n}초 후',
+    sfxWait: ' · {n}초 후 재시도',
     sfxLoading: ' · 불러오는 중',
 
     // 설정창
@@ -265,6 +265,10 @@ var YDS_I18N = {
   /* 콘텐츠 스크립트가 남긴 진단 문장(한국어)을 '상태 보기'에 다른 언어로 보여 줄 때 쓴다.
      보고서에는 원문을 그대로 넣으므로, 여기에 없는 문장은 한국어로 보일 뿐이다. */
   diag: [
+    { re: /번역 실패/g,
+      en: 'Translation failed',
+      ja: '翻訳に失敗しました',
+      zh: '翻译失败' },
     { re: /데스크톱/g,
       en: 'Desktop',
       ja: 'デスクトップ',
