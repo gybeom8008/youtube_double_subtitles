@@ -74,13 +74,6 @@ select + .check {
   cursor: pointer;
 }
 
-.check em {
-  display: block;
-  color: var(--dim);
-  font-size: 11px;
-  font-style: normal;
-}
-
 .hint {
   margin: 6px 0 0;
   color: var(--dim);
@@ -205,7 +198,6 @@ dd.bad { color: #ff8080; }
 
   .check input { width: 20px; height: 20px; }
 
-  .check em,
   .hint,
   .note { font-size: 14px; }
 

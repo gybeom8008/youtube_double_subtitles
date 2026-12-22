@@ -191,7 +191,7 @@ function renderNote() {
   } else if (!state.tracks || !state.tracks.length) {
     note.textContent = '이 영상에서 사용할 수 있는 자막을 찾지 못했습니다.';
   } else {
-    note.textContent = '배치와 글자 크기는 열려 있는 유튜브 탭에 바로 적용됩니다.';
+    note.textContent = '';
   }
 }
 
