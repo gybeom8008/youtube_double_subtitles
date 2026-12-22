@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "YouTube デュアル字幕"
+    "message": "デュアル字幕 for YouTube"
   },
   "extDescription": {
-    "message": "YouTube プレーヤーの設定（歯車）メニューに「字幕 2」を追加し、2つの字幕を同時に表示します。"
+    "message": "YouTube プレーヤーの設定メニューに「字幕 2」を追加し、2つの字幕を同時に表示します。"
   }
 }

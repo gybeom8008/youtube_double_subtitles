@@ -1,4 +1,4 @@
-# YouTube 이중 자막 (Firefox · Chrome)
+# 이중 자막 for YouTube (Firefox · Chrome)
 
 유튜브 플레이어의 톱니바퀴(설정) 메뉴에서 **자막** 바로 아래에 **자막 2** 항목을 추가합니다.
 항목 이름은 유튜브 메뉴의 '자막' 항목 이름 뒤에 2 를 더해 만들어서, 유튜브 화면 언어를 따라갑니다
@@ -114,6 +114,7 @@ web-ext sign --api-key=<AMO 키> --api-secret=<AMO 비밀키> --channel=unlisted
 | 할 일 | 결과 |
 |---|---|
 | 키 확인만 | 아무것도 올리지 않고 API 키와 버전 번호만 점검 |
+| 등록 정보 | AMO 페이지의 이름·요약 번역을 `amo/listing.json` 대로 맞춤 (한국어는 AMO 에서 직접 수정) |
 | 직접 배포 | 서명된 xpi 를 실행 결과의 Artifacts 에서 내려받음 |
 | 공개 | AMO 에 공개 버전으로 올림 (기존 사용자에게 업데이트됨) |
 
@@ -231,7 +232,8 @@ popup/popup.js         팝업 로직 (storage 로만 통신)
 icons/icon-*.png       확장 아이콘 (48 / 96 / 128)
 icons/icon.svg         아이콘 도안 원본 (패키지에는 미포함)
 build.ps1              .xpi 패키징
-tools/amo-check.mjs    AMO 에 올리기 전 API 키·버전 번호 점검
+amo/listing.json       AMO 페이지의 이름·요약 번역
+tools/amo-*.mjs        AMO 키·버전 점검, 등록 정보 수정
 .github/workflows/amo.yml  AMO 업로드 (직접 실행할 때만 동작)
 tools/make-icons.ps1   icon.svg 도안대로 PNG 재생성
 ```
@@ -262,6 +264,9 @@ tools/make-icons.ps1   icon.svg 도안대로 PNG 재생성
 
 ### 변경 이력
 
+- **v1.22.1** — 확장 이름을 AMO 등록 이름과 같은 `이중 자막 for YouTube` 형식으로 통일했습니다
+  (네 언어 모두). 유튜브 상표를 제품 이름 앞에 쓰지 말라는 지침을 따른 것입니다. 설명도 AMO 의
+  한국어 요약에 맞췄습니다.
 - **v1.22.0** — 일본어와 중국어(간체)를 추가했습니다. 메뉴 용어는 유튜브 플레이어가 그 언어에서
   쓰는 말에 맞췄습니다. 확장 이름과 설명도 네 언어로 제공합니다(`_locales/`). '자막' 항목을
   이름으로 찾는 대비책에 `字幕` 을 추가했습니다.

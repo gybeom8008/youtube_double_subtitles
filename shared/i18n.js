@@ -46,7 +46,7 @@ var YDS_I18N = {
     sfxLoading: ' · 불러오는 중',
 
     // 설정창
-    title: 'YouTube 이중 자막',
+    title: '이중 자막 for YouTube',
     defaultLang: '기본 자막 2 언어',
     fbAsr: '일반 자막이 없으면 자동 생성 자막으로',
     fbTrans: '일반·자동 생성 자막 없으면 자동 번역으로',
@@ -107,7 +107,7 @@ var YDS_I18N = {
     sfxWait: ' · retry in {n}s',
     sfxLoading: ' · Loading',
 
-    title: 'YouTube Dual Subtitles',
+    title: 'Dual Subtitles for YouTube',
     defaultLang: 'Default language for Subtitles 2',
     fbAsr: 'If unavailable, use auto-generated subtitles',
     fbTrans: 'If neither is available, use auto-translation',
@@ -167,7 +167,7 @@ var YDS_I18N = {
     sfxWait: ' · {n}秒後に再試行',
     sfxLoading: ' · 読み込み中',
 
-    title: 'YouTube デュアル字幕',
+    title: 'デュアル字幕 for YouTube',
     defaultLang: '字幕 2 のデフォルト言語',
     fbAsr: '通常の字幕がなければ自動生成字幕を使う',
     fbTrans: 'どちらもなければ自動翻訳を使う',
@@ -228,7 +228,7 @@ var YDS_I18N = {
     sfxWait: ' · {n} 秒后重试',
     sfxLoading: ' · 正在加载',
 
-    title: 'YouTube 双字幕',
+    title: '双字幕 for YouTube',
     defaultLang: '字幕 2 的默认语言',
     fbAsr: '没有普通字幕时，使用自动生成的字幕',
     fbTrans: '两者都没有时，使用自动翻译',

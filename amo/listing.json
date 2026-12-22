@@ -1,0 +1,12 @@
+{
+  "name": {
+    "en-US": "Dual Subtitles for YouTube",
+    "ja": "デュアル字幕 for YouTube",
+    "zh-CN": "双字幕 for YouTube"
+  },
+  "summary": {
+    "en-US": "Adds a “Subtitles 2” option to the YouTube player's settings menu to show two subtitles at the same time.",
+    "ja": "YouTube プレーヤーの設定メニューに「字幕 2」を追加し、2つの字幕を同時に表示します。",
+    "zh-CN": "在 YouTube 播放器的设置菜单中添加“字幕 2”，同时显示两种字幕。"
+  }
+}

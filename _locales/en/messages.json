@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "YouTube Dual Subtitles"
+    "message": "Dual Subtitles for YouTube"
   },
   "extDescription": {
-    "message": "Adds a second subtitle option to the YouTube player's settings (gear) menu so you can watch with two subtitles at once."
+    "message": "Adds a “Subtitles 2” option to the YouTube player's settings menu to show two subtitles at the same time."
   }
 }

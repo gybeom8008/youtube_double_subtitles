@@ -1,8 +1,8 @@
 {
   "extName": {
-    "message": "YouTube 双字幕"
+    "message": "双字幕 for YouTube"
   },
   "extDescription": {
-    "message": "在 YouTube 播放器的设置（齿轮）菜单中添加“字幕 2”，同时显示两种字幕。"
+    "message": "在 YouTube 播放器的设置菜单中添加“字幕 2”，同时显示两种字幕。"
   }
 }
