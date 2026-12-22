@@ -208,3 +208,48 @@
   font-size: 12px;
   opacity: 0.7;
 }
+
+/* ---------------------------------------------------------------
+   자막 2 를 못 받았을 때의 느낌표와 말풍선 (PC·모바일 공용)
+   --------------------------------------------------------------- */
+
+/* 이름과 느낌표가 두 줄로 나뉘지 않게 한다 */
+.yds-menuitem .ytp-menuitem-label {
+  white-space: nowrap;
+}
+
+.yds-warn {
+  display: inline-block;
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  /* 누르기 쉽게 반응 범위만 넓히고, 줄 높이와 글자 간격은 그대로 둔다 */
+  padding: 8px;
+  margin: -8px -8px -8px -2px;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.yds-warn[hidden] {
+  display: none;
+}
+
+.yds-tip {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(28, 28, 28, 0.95);
+  color: #fff;
+  font: 13px/1.5 Roboto, "YouTube Noto", Arial, sans-serif;
+  text-align: left;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.yds-tip:lang(ko) {
+  word-break: keep-all;
+}

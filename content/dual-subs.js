@@ -87,13 +87,13 @@
     obsByVideo: new Map(),    // 영상별로 마지막에 본 유튜브 자막 요청 (영상 전환 직후 놓치지 않게)
     mergedPairs: '',          // 이번 요청에 실제로 덧붙인 파라미터
     ourUrls: new Set(),       // 우리가 보낸 요청 (엿보기에서 걸러내기 위해)
-    observeRetries: 3,
-    obsGiveUp: false,     // 유튜브 요청 관찰을 기다리다 포기하고 그냥 보낼지
-    obsTimer: 0,
+    tip: null,            // 떠 있는 느낌표 말풍선 { el, icon }
+    waiting2: false,      // 자막 2 가 유튜브의 자막 요청을 기다리는 중
+    fail2: '',            // 자막 2 를 못 받은 이유: 'refused'(429) | 'failed' | ''
+    failedIds: new Set(), // 이 영상에서 실패한 트랙 (사용자가 다시 고르면 한 번 더 요청한다)
+    netTries2: 0,         // 네트워크 장애로 다시 시도한 횟수
     loading2: false,      // 자막 2 를 불러오는 중 (항목에 '불러오는 중' 표시)
     cueCache: new Map(),  // 영상별로 받아 둔 자막 (같은 트랙은 한 번만 요청)
-    blockedUntil: 0,      // 유튜브 요청 제한(429)이 풀리는 시각
-    blockLevel: 0,
     retryTimer: 0,
     diag: {
       injected: false, anchored: false, source: '', format: '',
@@ -169,8 +169,7 @@
       track1: S.diag.track1,
       t2: S.diag.t2,
       rebased: S.diag.rebased,
-      blockedUntil: blockedFor()
-        ? new Date(S.blockedUntil).toLocaleTimeString('ko-KR') : '',
+      fail2: S.fail2,
       platform: S.diag.platform,
       error: S.diag.error,
       active: !!(playerEl() && playerEl().classList.contains('yds-active')),
@@ -182,7 +181,7 @@
       probe: probe()
     };
     const sig = [st.player, st.menu, st.injected, st.anchored, st.videoId, st.source,
-                 st.format, st.via, st.reqParams, st.observed, st.track1, st.t2, st.rebased, st.blockedUntil, st.platform,
+                 st.format, st.via, st.reqParams, st.observed, st.track1, st.t2, st.rebased, st.fail2, st.platform,
                  st.error, st.active, st.cues,
                  st.tracks.length, st.translations.length,
                  JSON.stringify(st.probe)].join('|');
@@ -552,10 +551,10 @@
   }
 
   /* 유튜브의 이번 영상 자막 요청을 본 뒤에 보낸다 (그래야 최신 주소를 바탕으로 만들 수 있다).
-     자막 1 이 켜져 있으면 유튜브가 곧바로 받으므로 거의 기다리지 않고, 끝내 안 오면
-     (유튜브 자막이 꺼져 있는 등) loadTrack2 가 5초 뒤 예전 방식으로 보낸다. */
+     자막은 한 번만 요청하므로, 토큰 없이 먼저 보내 기회를 버리지 않는다. 유튜브 자막이 꺼져
+     있거나 광고가 나오는 동안에는 유튜브도 요청하지 않으니 함께 기다린다. */
   function readyToFetch() {
-    return !!S.observedUrl || S.obsGiveUp;
+    return !!S.observedUrl;
   }
 
   function mergeObservedParams(url) {
@@ -605,14 +604,8 @@
         S.observedUrl = url;
         S.diag.observed = paramNames(url);
 
-        // 이번 영상의 새 토큰이 왔으니 대기를 풀고 곧바로 다시 시도한다.
-        // (재시도 횟수는 되돌리지 않는다 — 예전엔 되돌려서 요청이 끝없이 돌았다)
-        S.blockedUntil = 0;
-        S.track1NextAt = 0;
-        if (S.pref && !S.cues && S.observeRetries > 0) {
-          S.observeRetries--;
-          loadTrack2();
-        }
+        // 이번 영상의 유튜브 요청을 기다리고 있었으면 이제 보낸다
+        if (S.waiting2) loadTrack2();
       }
     };
 
@@ -629,10 +622,10 @@
   }
 
   /* ---- 요청 수 관리 ----
-     유튜브는 자막 요청이 몰리면 HTTP 429(요청 과다)로 한동안 막는다.
-     막힌 뒤에도 계속 보내면 제한이 길어지고, 실패가 재시도를 부르는 악순환이 된다.
-     그래서 429 를 받으면 모든 자막 요청을 멈추고 기다린다(30초부터 두 배씩, 최대 10분).
-     대기는 저장해 두어 새로고침해도 이어진다. */
+     자막은 영상마다 트랙당 한 번만 요청한다. 유튜브가 거절(429)하거나 빈 응답을 주면 다시
+     보내도 달라지지 않고, 반복하면 자동화된 요청으로 의심받는다. 서버에 닿지도 못한
+     네트워크 장애일 때만 몇 번 다시 시도한다. */
+  const NET_RETRY = [5000, 15000, 30000];
 
   function absUrl(u) {
     try { return new URL(u, location.href).href; } catch (e) { return u; }
@@ -650,23 +643,18 @@
     return e;
   }
 
-  function blockedFor() {
-    return Math.max(0, (S.blockedUntil || 0) - Date.now());
+  // 서버의 응답을 받지 못한 경우
+  function networkError(msg) {
+    const e = new Error('네트워크 오류 (' + msg + ')');
+    e.network = true;
+    return e;
   }
 
-  function noteRateLimit() {
-    // 15초 → 30초 → 60초(최대). 저장하지 않는다 — 예전엔 저장해서 새로고침할 때마다
-    // 대기가 쌓였고, 그 사이 올바른 요청까지 막았다.
-    S.blockLevel = Math.min((S.blockLevel || 0) + 1, 3);
-    const wait = 15000 * Math.pow(2, S.blockLevel - 1);
-    S.blockedUntil = Date.now() + wait;
-    console.warn(TAG, '유튜브가 요청을 제한했습니다(429). ' + Math.round(wait / 1000) + '초 동안 쉽니다.');
-  }
-
-  function noteSuccess() {
-    if (!S.blockLevel && !S.blockedUntil) return;
-    S.blockLevel = 0;
-    S.blockedUntil = 0;
+  // 페이지의 fetch 를 부를 수조차 없었던 경우 (요청은 나가지 않았다)
+  function unusableError(msg) {
+    const e = new Error('페이지 fetch 사용 불가' + (msg ? ' (' + msg + ')' : ''));
+    e.unusable = true;
+    return e;
   }
 
   /* 유튜브 timedtext 는 요청 주체를 가린다. 확장 프로그램 컨텍스트에서 부른 fetch 에는
@@ -688,7 +676,7 @@
         try { r = JSON.parse(String(e.detail)); } catch (x) { return; }
         if (!r || r.id !== id) return;
         done();
-        if (r.error) { reject(new Error('page: ' + r.error)); return; }
+        if (r.error) { reject(networkError('page: ' + r.error)); return; }
         if (!r.ok) { reject(httpError(r.status, 'page')); return; }
         if (!String(r.body || '').trim()) { reject(emptyError(r.status, 'page')); return; }
         resolve(String(r.body));
@@ -698,7 +686,7 @@
       const ack = bridge({ op: 'fetch', id: id, url: url });
       if (!ack || !ack.started) {
         done();
-        reject(new Error('페이지 fetch 사용 불가'));
+        reject(unusableError());
       }
     });
   }
@@ -706,11 +694,17 @@
   async function fetchViaPage(url) {
     if (!XRAY) return fetchViaBridge(url);
     const w = window.wrappedJSObject;
-    if (!w || typeof w.fetch !== 'function') throw new Error('페이지 fetch 사용 불가');
+    if (!w || typeof w.fetch !== 'function') throw unusableError();
     const init = (typeof cloneInto === 'function')
       ? cloneInto({ credentials: 'include' }, w)
       : null;
-    const res = init ? await w.fetch(url, init) : await w.fetch(url);
+    let res;
+    try {
+      res = init ? await w.fetch(url, init) : await w.fetch(url);
+    } catch (e) {
+      const why = errText(e);
+      throw /TypeError|NetworkError|AbortError/.test(String(e)) ? networkError('page: ' + why) : unusableError(why);
+    }
     if (!res.ok) throw httpError(res.status, 'page');
     const body = String(await res.text());
     if (!body.trim()) throw emptyError(res.status, 'page');
@@ -718,7 +712,12 @@
   }
 
   async function fetchViaExt(url) {
-    const res = await fetch(url, { credentials: 'include' });
+    let res;
+    try {
+      res = await fetch(url, { credentials: 'include' });
+    } catch (e) {
+      throw networkError('ext: ' + errText(e));
+    }
     if (!res.ok) throw httpError(res.status, 'ext');
     const body = await res.text();
     if (!body.trim()) throw emptyError(res.status, 'ext');
@@ -728,42 +727,22 @@
   // who: 't1'(자막 1) | 't2'(자막 2). 진단 기록은 자막 2 요청만 남긴다
   // (예전엔 두 요청이 같은 칸을 덮어써서 보고서로 어느 쪽 얘기인지 알 수 없었다)
   async function fetchText(url, who) {
-    const left = blockedFor();
-    if (left > 0) {
-      const e = new Error('요청 제한으로 대기 중 (' + Math.ceil(left / 1000) + '초 남음)');
-      e.blocked = true;
-      throw e;
-    }
     if (who === 't2') S.diag.reqParams = paramNames(url);
     // 비교는 절대 주소로 한다. 문자열 그대로 비교하면 상대/절대 경로 차이만으로도
-    // 우리 요청을 유튜브 요청으로 착각한다 (→ 재시도 폭주 → 429 의 원인이었다)
+    // 우리 요청을 유튜브 요청으로 착각한다
     S.ourUrls.add(absUrl(url));
 
-    let err = null;
     try {
       const body = await fetchViaPage(url);
       if (who === 't2') S.diag.via = 'page';
-      noteSuccess();
       return body;
     } catch (e) {
-      err = e;
+      // 요청이 나갔다면(거절·빈 응답·네트워크 오류) 다른 방법으로 또 보내지 않는다
+      if (!e.unusable) throw e;
     }
-
-    // 확장 fetch 로 다시 보내는 건 페이지 fetch 를 아예 못 썼을 때뿐이다.
-    // HTTP 오류나 빈 응답이면 같은 요청을 한 번 더 보내 봐야 똑같이 실패하고 요청 수만 는다.
-    if (!err.status && !err.empty) {
-      try {
-        const body = await fetchViaExt(url);
-        if (who === 't2') S.diag.via = 'ext';
-        noteSuccess();
-        return body;
-      } catch (e) {
-        err = e;
-      }
-    }
-
-    if (err.status === 429) noteRateLimit();
-    throw err;
+    const body = await fetchViaExt(url);
+    if (who === 't2') S.diag.via = 'ext';
+    return body;
   }
 
   /* 공백은 하나로 줄이되 줄바꿈은 살린다.
@@ -801,47 +780,6 @@
     return cues;
   }
 
-  /* XML 두 가지를 모두 읽는다.
-     - srv1 (fmt 없음): <text start="1.2" dur="3.4">…</text>        (초)
-     - srv3 (fmt=srv3): <p t="1200" d="3400"><s>단어</s><s t="300">…</s></p>  (밀리초) */
-  function parseXml(body) {
-    const doc = new DOMParser().parseFromString(body, 'text/xml');
-    if (doc.querySelector('parsererror')) throw new Error('XML 파싱 실패');
-    const cues = [];
-
-    for (const n of doc.querySelectorAll('text')) {
-      const text = cleanText(n.textContent);
-      if (!text) continue;
-      const start = parseFloat(n.getAttribute('start') || '0');
-      const dur = parseFloat(n.getAttribute('dur') || '4');
-      if (!isFinite(start)) continue;
-      cues.push({ start: start, end: start + (isFinite(dur) ? dur : 4), text: text });
-    }
-    if (cues.length) return cues;
-
-    for (const p of doc.querySelectorAll('p')) {
-      if (p.getAttribute('a') === '1') continue;          // 굴러가며 덧붙는 중복 줄
-      const start = parseInt(p.getAttribute('t') || '', 10) / 1000;
-      if (!isFinite(start)) continue;
-      const d = parseInt(p.getAttribute('d') || '', 10);
-      const words = Array.from(p.children).filter(c => c.localName === 's');
-      let segs = null;
-      let text;
-      if (words.length) {
-        segs = words.map(s => ({
-          off: (parseInt(s.getAttribute('t') || '0', 10) || 0) / 1000,
-          txt: s.textContent || ''
-        }));
-        text = cleanText(segs.map(s => s.txt).join(''));
-      } else {
-        text = cleanText(p.textContent);
-      }
-      if (!text) continue;
-      cues.push({ start: start, end: start + (isFinite(d) ? d / 1000 : 4), text: text, segs: segs });
-    }
-    return cues;
-  }
-
   function tidyCues(cues) {
     cues.sort((a, b) => a.start - b.start);
     for (let i = 0; i < cues.length - 1; i++) {
@@ -866,35 +804,15 @@
     if (who === 't2') S.diag.rebased = !!rebased;
     const base = withParam(rebased || merged, 'tlang', tlang || null);
 
-    /* json3 → srv3 → 기본(srv1) 순서로 시도한다.
-       앞의 형식이 막히거나 비어 있으면 다음 형식으로 넘어간다. */
-    const tries = [['json3', parseJson3], ['srv3', parseXml], [null, parseXml]];
-    const errs = [];
-    let cues = null;
-
-    for (const t of tries) {
-      const fmt = t[0];
-      const name = fmt || 'srv1';
-      let body = null;
-      try {
-        body = await fetchText(withParam(base, 'fmt', fmt), who);
-        const got = t[1](body);
-        if (got.length) {
-          cues = got;
-          if (who === 't2') S.diag.format = name;
-          break;
-        }
-        errs.push(name + ': 내용 없음' + bodyHint(body));
-      } catch (e) {
-        errs.push(name + ': ' + errText(e) + bodyHint(body));
-        // 다른 형식으로 바꿔 보는 건 '응답은 왔는데 읽을 수 없을 때'만 의미가 있다.
-        // HTTP 오류·빈 응답·요청 제한은 형식을 바꿔도 똑같으니 요청을 더 보내지 않는다.
-        if (e.status || e.empty || e.blocked) break;
-      }
+    const body = await fetchText(withParam(base, 'fmt', 'json3'), who);
+    let cues;
+    try {
+      cues = parseJson3(body);
+    } catch (e) {
+      throw new Error('json3 파싱 실패' + bodyHint(body));
     }
-
-    // 모든 시도의 오류를 남긴다 (원격 진단에서 어디서 막혔는지 구분하려고)
-    if (!cues) throw new Error(errs.join(' / '));
+    if (!cues.length) throw new Error('내용 없음' + bodyHint(body));
+    if (who === 't2') S.diag.format = 'json3';
 
     // 통한 파라미터 조합을 기억해 둔다. 다음 영상에서는 유튜브 요청을
     // 관찰할 때까지 기다리지 않고 바로 쓸 수 있다.
@@ -905,14 +823,16 @@
   }
 
   /* 같은 트랙은 영상마다 한 번만 받는다. 자막 1·2 가 같은 트랙이면 진행 중인
-     요청까지 함께 기다린다. (실패한 건 지워서 나중에 다시 시도할 수 있게 한다)
+     요청까지 함께 기다린다. 실패도 기억해서 같은 요청을 또 보내지 않는다
+     (네트워크 장애는 제외 — 서버에 닿지 못했으니 나중에 다시 시도한다).
      캐시는 영상이 바뀔 때 비운다. */
   function getCues(baseUrl, tlang, who) {
     const id = baseUrl + '|' + (tlang || '');
     const hit = S.cueCache.get(id);
     if (hit) return hit;
     const job = fetchCues(baseUrl, tlang, who).catch(e => {
-      S.cueCache.delete(id);
+      if (e.network) S.cueCache.delete(id);
+      else S.failedIds.add(id);
       throw e;
     });
     S.cueCache.set(id, job);
@@ -1029,10 +949,9 @@
       return;
     }
     if (S.cues1 || S.track1Busy) return;
-    // 재시도는 간격을 두고 몇 번만. 예전엔 0.5초마다 10번씩 보내서 요청이 몰렸다.
-    if (S.track1Tries >= 6) return;
+    // 한 번만 요청한다. 네트워크 장애일 때만 간격을 두고 다시 시도한다.
+    if (S.track1Tries > NET_RETRY.length) return;
     if (Date.now() < S.track1NextAt) return;
-    if (blockedFor()) return;          // 요청 제한 중에는 시도하지 않는다 (횟수도 쓰지 않음)
     if (!readyToFetch()) return;       // 이번 영상의 토큰을 볼 때까지 기다린다
 
     /* 아직 트랙 목록이 준비되지 않았으면 '처리했다'고 표시하지 않고 그냥 돌아간다.
@@ -1063,9 +982,13 @@
     } catch (e) {
       if (token !== S.token1) return;
       // 원인을 원격에서 알 수 있도록 오류 내용도 함께 남긴다
-      S.diag.track1 = desc + ' · 재시도 중 (' + S.track1Tries + '회): ' + errText(e);
-      // 다음 시도까지 3초, 6초, 12초 … 최대 1분씩 쉰다
-      S.track1NextAt = Date.now() + Math.min(3000 * Math.pow(2, S.track1Tries - 1), 60000);
+      if (e.network && S.track1Tries <= NET_RETRY.length) {
+        S.track1NextAt = Date.now() + NET_RETRY[S.track1Tries - 1];
+        S.diag.track1 = desc + ' · 재시도 중 (' + S.track1Tries + '회): ' + errText(e);
+      } else {
+        S.track1Tries = 99;
+        S.diag.track1 = desc + ' · ' + errText(e);
+      }
       console.warn(TAG, '자막 1 데이터를 불러오지 못했습니다:', e);
     } finally {
       S.track1Busy = false;
@@ -1173,20 +1096,19 @@
     return r.track.name;
   }
 
-  /* 톱니바퀴 '자막 2' 항목에 보일 값. 요청 제한으로 기다리는 중이면 그렇다고 알려 준다
-     (아무 표시 없이 자막이 안 나오면 고장 난 것처럼 보이므로). */
+  // 톱니바퀴 '자막 2' 항목에 보일 값. 실패는 이름 옆 느낌표로 알린다 (updateWarn).
   function itemLabel() {
     const base = currentLabel();
-    if (!S.pref || S.cues) return base;
-    const left = blockedFor();
-    if (left > 0) return base + T('sfxWait', Math.ceil(left / 1000));
-    if (S.loading2) return base + T('sfxLoading');
+    if (S.pref && !S.cues && S.loading2 && nativeCaptionsOn()) return base + T('sfxLoading');
     return base;
   }
 
   async function loadTrack2() {
     const token = ++S.token;
     const r = resolvePref();
+    clearTimeout(S.retryTimer);
+    S.waiting2 = false;
+    S.fail2 = '';
     if (!r) {
       S.cues = null; S.cuesId = ''; S.track2Id = ''; S.diag.t2 = '';
       S.loading2 = false;
@@ -1201,19 +1123,14 @@
     S.loading2 = true;
 
     if (!readyToFetch()) {
-      // 유튜브가 이번 영상의 자막을 받으면(관찰) 곧바로 다시 불린다.
-      // 끝내 안 오면(유튜브 자막이 꺼져 있는 등) 잠시 뒤 그냥 시도한다.
+      // 유튜브가 이번 영상의 자막을 받으면(관찰) 곧바로 다시 불린다
       S.diag.error = '유튜브 자막 요청을 기다리는 중';
-      clearTimeout(S.obsTimer);
-      S.obsTimer = setTimeout(() => {
-        if (token !== S.token) return;
-        S.obsGiveUp = true;
-        loadTrack2();
-      }, 5000);
+      S.waiting2 = true;
       return;
     }
 
     let cues = null;
+    let retry = 0;
     try {
       cues = await getCues(r.track.baseUrl, r.tlang, 't2');
       cues.asr = r.track.kind === 'asr';   // 자동 생성이면 두 줄로 굴린다 (번역본 포함)
@@ -1221,18 +1138,23 @@
     } catch (e) {
       S.diag.error = '자막 2 로드 실패: ' + errText(e);
       console.warn(TAG, '자막 2를 불러오지 못했습니다:', e);
-      // 요청 제한 때문이면, 제한이 풀린 뒤 한 번 다시 시도한다
-      // (그 사이 사용자가 다른 언어를 고르면 token 이 바뀌어 이 예약은 무시된다)
-      const left = blockedFor();
-      if (left > 0) {
-        clearTimeout(S.retryTimer);
-        S.retryTimer = setTimeout(() => { if (token === S.token) loadTrack2(); }, left + 1000);
-      }
+      if (token !== S.token) return;
+      if (e.network && S.netTries2 < NET_RETRY.length) retry = NET_RETRY[S.netTries2++];
+      else S.fail2 = e.status === 429 ? 'refused' : 'failed';
     }
     if (token !== S.token) return;
 
-    // 요청 제한으로 다시 시도가 예약돼 있으면 '불러오는 중' 표시를 유지한다
-    if (!cues) { S.cues = null; S.cuesId = ''; S.loading2 = !!blockedFor(); deactivate(); return; }
+    if (!cues) {
+      S.cues = null;
+      S.cuesId = '';
+      S.loading2 = !!retry;
+      if (retry) S.retryTimer = setTimeout(loadTrack2, retry);
+      deactivate();
+      updateItemLabel();
+      mUpdateItemLabel();
+      return;
+    }
+    S.netTries2 = 0;
     S.loading2 = false;
     S.cues = cues;
     S.cuesId = id;     // 이 데이터가 어느 트랙 것인지 (자막 1 이 빌려 쓸 때 비교)
@@ -1775,10 +1697,18 @@
     }
   }
 
+  // 사용자가 언어를 직접 다시 고르면, 실패했던 트랙도 한 번 더 요청한다
+  function forgetFailures() {
+    for (const id of S.failedIds) S.cueCache.delete(id);
+    S.failedIds.clear();
+    S.netTries2 = 0;
+  }
+
   // 톱니바퀴 메뉴의 언어 선택은 현재 영상에만 적용한다.
   // 새 영상에 쓸 기본값은 팝업(확장 기능 아이콘)에서 바꾼다.
   function choose(pref) {
     S.pref = pref;
+    forgetFailures();
     restoreYT();
     rebuildPanels();
     updateItemLabel();
@@ -1796,14 +1726,105 @@
       extraClass: 'yds-menuitem',
       onSelect: enterMenu
     });
-    nameEl(it.querySelector('.ytp-menuitem-label'));
+    addWarn(it.querySelector('.ytp-menuitem-label'));
     return it;
+  }
+
+  /* ---- 노란색 느낌표 ----
+     자막 2 를 못 받으면 항목 이름 옆에 느낌표를 보이고, 이유는 말풍선으로 알려 준다.
+     PC 는 플레이어의 다른 버튼처럼 마우스를 올리면 뜨고, 모바일·터치 화면은 누르면 뜬다.
+     설정 메뉴는 넘치는 내용을 잘라 내므로 말풍선은 메뉴 바깥에 놓는다. */
+  function warnText() {
+    if (!S.pref || !S.fail2) return '';
+    return T(S.fail2 === 'refused' ? 'warnRefused' : 'warnFailed');
+  }
+
+  // 이름표 요소를 '이름 + 느낌표'로 바꾼다
+  function addWarn(label) {
+    if (!label) return;
+    label.textContent = '';
+    const name = mk('span', 'yds-name', name2());
+    const icon = mk('span', 'yds-warn');
+    icon.setAttribute('role', 'button');
+    icon.tabIndex = 0;
+    icon.hidden = true;
+    icon.appendChild(svg24([
+      { tag: 'circle', cx: 12, cy: 12, r: 10, fill: '#ffcc00' },
+      { tag: 'rect', x: 10.8, y: 6, width: 2.4, height: 7.6, rx: 1.2, fill: '#1f1f1f' },
+      { tag: 'circle', cx: 12, cy: 16.8, r: 1.5, fill: '#1f1f1f' }
+    ]));
+    icon.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') showTip(icon); });
+    icon.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideTip(); });
+    icon.addEventListener('blur', hideTip);
+    // 느낌표를 누른 것이 '자막 2' 메뉴를 여는 것으로 이어지지 않게 한다
+    const open = e => { e.preventDefault(); e.stopPropagation(); showTip(icon); };
+    icon.addEventListener('click', open);
+    icon.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') open(e);
+    });
+    label.append(name, icon);
+    nameEl(name);
+    updateWarn(icon);
+  }
+
+  // 느낌표를 보이거나 감춘다. 바뀌었으면 true
+  function updateWarn(icon) {
+    if (!icon) return false;
+    const text = warnText();
+    if (text && icon.getAttribute('aria-label') !== text) icon.setAttribute('aria-label', text);
+    if (icon.hidden === !text) return false;
+    icon.hidden = !text;
+    return true;
+  }
+
+  function showTip(icon) {
+    hideTip();
+    const text = warnText();
+    if (!text) return;
+    const tip = mk('div', 'yds-tip', text);
+    tip.setAttribute('role', 'tooltip');
+    // 전체 화면에서는 플레이어 안에 있어야 보인다
+    const host = document.fullscreenElement || document.body;
+    host.appendChild(tip);
+
+    const a = icon.getBoundingClientRect();
+    const b = tip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(a.left + a.width / 2 - b.width / 2, innerWidth - b.width - 8));
+    const above = a.top - b.height - 8;
+    tip.style.left = left + 'px';
+    tip.style.top = (above >= 8 ? above : a.bottom + 8) + 'px';
+    S.tip = { el: tip, icon: icon };
+  }
+
+  function hideTip() {
+    if (!S.tip) return;
+    S.tip.el.remove();
+    S.tip = null;
+  }
+
+  // 메뉴가 닫히거나 느낌표가 사라졌는데 말풍선만 남지 않게 한다
+  function checkTip() {
+    if (S.tip && (!warnText() || !S.tip.icon.getClientRects().length)) hideTip();
   }
 
   function updateItemLabel() {
     if (!S.item) return;
     const v = S.item.querySelector('.yds-value');
     if (v && v.textContent !== itemLabel()) v.textContent = itemLabel();
+    if (updateWarn(S.item.querySelector('.yds-warn'))) refitMainPanel();
+    checkTip();
+  }
+
+  // 메뉴가 열려 있는 채로 우리 항목이 바뀌었으면 높이를 다시 맞춘다
+  function refitMainPanel() {
+    const list = S.item && S.item.parentNode;
+    const menu = settingsMenu();
+    if (!list || !menu || getComputedStyle(menu).display === 'none' || S.stack.length) return;
+    const panel = list.parentNode;
+    const h = list.scrollHeight;
+    if (list.style.height) list.style.height = h + 'px';
+    if (panel.style.height) panel.style.height = h + 'px';
+    if (menu.style.height) menu.style.height = h + 'px';
   }
 
   function injectMenuItem() {
@@ -1841,17 +1862,7 @@
     S.diag.injected = true;
     S.diag.anchored = !!anchor;
     updateItemLabel();
-    if (!changed) return;
-
-    // 메뉴가 열려 있는 채로 항목이 추가·이동됐다면 높이를 다시 맞춘다
-    const menu = settingsMenu();
-    if (menu && getComputedStyle(menu).display !== 'none' && !S.stack.length) {
-      const panel = list.parentNode;
-      const h = list.scrollHeight;
-      if (list.style.height) list.style.height = h + 'px';
-      if (panel.style.height) panel.style.height = h + 'px';
-      if (menu.style.height) menu.style.height = h + 'px';
-    }
+    if (changed) refitMainPanel();
   }
 
   function watchSettingsButton() {
@@ -2023,6 +2034,8 @@
   function mUpdateItemLabel() {
     if (!S.mItem) return;
     mSetText(S.mItem.querySelector('.yds-mvalue'), itemLabel());
+    updateWarn(S.mItem.querySelector('.yds-warn'));
+    checkTip();
   }
 
   function injectMobileItem() {
@@ -2031,6 +2044,7 @@
     // 설정 창이 닫혔으면 (창과 함께 사라진) 우리 패널 기록도 정리한다
     if (!menu) {
       if (S.mPanel) S.mPanel = null;
+      checkTip();
       return;
     }
     if (S.mPanel && S.mPanel.menu !== menu) mClosePanel();
@@ -2060,7 +2074,7 @@
         onSelect: mOpen
       });
       S.mItem.classList.add('yds-mitem');
-      nameEl(S.mItem.querySelector('.ytListItemViewModelTitle'));
+      addWarn(S.mItem.querySelector('.ytListItemViewModelTitle'));
     }
 
     if (S.mItem.previousElementSibling !== found.anchor) {
@@ -2154,6 +2168,7 @@
   // 톱니바퀴 메뉴의 언어 선택은 현재 영상에만 적용한다 (데스크톱과 같음)
   function mChoose(pref) {
     S.pref = pref;
+    forgetFailures();
     mClosePanel();
     loadTrack2();
   }
@@ -2259,11 +2274,10 @@
       S.observedUrl = S.obsByVideo.get(vid) || null;
       S.ourUrls.clear();
       S.cueCache.clear();
-      S.observeRetries = 3;
-      S.blockedUntil = 0;
-      S.blockLevel = 0;
-      S.obsGiveUp = false;
-      clearTimeout(S.obsTimer);
+      S.failedIds.clear();
+      S.waiting2 = false;
+      S.fail2 = '';
+      S.netTries2 = 0;
       clearTimeout(S.retryTimer);
       S.loading2 = false;
       // 지난 영상의 진단 기록이 남아 헷갈리지 않게
@@ -2321,6 +2335,11 @@
     installRequestWatcher();
     housekeeping();
     setInterval(housekeeping, 500);
+
+    // 말풍선은 다른 곳을 누르면 닫는다
+    document.addEventListener('pointerdown', e => {
+      if (S.tip && !S.tip.icon.contains(e.target)) hideTip();
+    }, true);
 
     // 톱니바퀴를 누르는 순간(유튜브가 메뉴 크기를 재기 전에) 항목을 끼워 넣는다
     document.addEventListener('click', e => {
