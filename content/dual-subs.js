@@ -94,9 +94,6 @@
     cueCache: new Map(),  // 영상별로 받아 둔 자막 (같은 트랙은 한 번만 요청)
     blockedUntil: 0,      // 유튜브 요청 제한(429)이 풀리는 시각
     blockLevel: 0,
-    trBlockedUntil: 0,    // 자동 번역 요청만 따로 제한된 시각 (원문 자막은 이때도 받을 수 있다)
-    trBlockLevel: 0,
-    trRefused: false,     // 자동 번역을 세 번 거절당해 이 영상에서는 그만둔 상태
     retryTimer: 0,
     diag: {
       injected: false, anchored: false, source: '', format: '',
@@ -172,8 +169,8 @@
       track1: S.diag.track1,
       t2: S.diag.t2,
       rebased: S.diag.rebased,
-      blockedUntil: blockedFor(true)
-        ? new Date(Date.now() + blockedFor(true)).toLocaleTimeString('ko-KR') : '',
+      blockedUntil: blockedFor()
+        ? new Date(S.blockedUntil).toLocaleTimeString('ko-KR') : '',
       platform: S.diag.platform,
       error: S.diag.error,
       active: !!(playerEl() && playerEl().classList.contains('yds-active')),
@@ -612,7 +609,7 @@
         // (재시도 횟수는 되돌리지 않는다 — 예전엔 되돌려서 요청이 끝없이 돌았다)
         S.blockedUntil = 0;
         S.track1NextAt = 0;
-        if (S.pref && !S.cues && !S.trRefused && S.observeRetries > 0) {
+        if (S.pref && !S.cues && S.observeRetries > 0) {
           S.observeRetries--;
           loadTrack2();
         }
@@ -653,33 +650,20 @@
     return e;
   }
 
-  /* 유튜브는 자동 번역(tlang) 요청만 따로 제한하기도 한다. 그때 원문 자막까지 멈추면
-     멀쩡한 자막 1 도 못 받으므로, 번역 요청의 대기는 따로 센다. */
-  function blockedFor(tr) {
-    const until = Math.max(S.blockedUntil || 0, tr ? S.trBlockedUntil || 0 : 0);
-    return Math.max(0, until - Date.now());
+  function blockedFor() {
+    return Math.max(0, (S.blockedUntil || 0) - Date.now());
   }
 
-  function noteRateLimit(tr) {
+  function noteRateLimit() {
     // 15초 → 30초 → 60초(최대). 저장하지 않는다 — 예전엔 저장해서 새로고침할 때마다
     // 대기가 쌓였고, 그 사이 올바른 요청까지 막았다.
-    const level = tr ? 'trBlockLevel' : 'blockLevel';
-    S[level] = Math.min((S[level] || 0) + 1, 3);
-    /* 자동 번역은 기다린다고 풀린다는 보장이 없다. 세 번 거절당하면 재시도를 멈추고
-       메뉴에 그렇게 표시한다. 사용자가 언어를 다시 고르거나 영상이 바뀌면 한 번 더 해 본다. */
-    if (tr && S.trBlockLevel >= 3) {
-      S.trRefused = true;
-      S.trBlockedUntil = 0;
-      console.warn(TAG, '유튜브가 자동 번역을 계속 거절해서(429) 재시도를 멈춥니다.');
-      return;
-    }
-    const wait = 15000 * Math.pow(2, S[level] - 1);
-    S[tr ? 'trBlockedUntil' : 'blockedUntil'] = Date.now() + wait;
+    S.blockLevel = Math.min((S.blockLevel || 0) + 1, 3);
+    const wait = 15000 * Math.pow(2, S.blockLevel - 1);
+    S.blockedUntil = Date.now() + wait;
     console.warn(TAG, '유튜브가 요청을 제한했습니다(429). ' + Math.round(wait / 1000) + '초 동안 쉽니다.');
   }
 
-  function noteSuccess(tr) {
-    if (tr) { S.trBlockLevel = 0; S.trBlockedUntil = 0; S.trRefused = false; }
+  function noteSuccess() {
     if (!S.blockLevel && !S.blockedUntil) return;
     S.blockLevel = 0;
     S.blockedUntil = 0;
@@ -744,8 +728,7 @@
   // who: 't1'(자막 1) | 't2'(자막 2). 진단 기록은 자막 2 요청만 남긴다
   // (예전엔 두 요청이 같은 칸을 덮어써서 보고서로 어느 쪽 얘기인지 알 수 없었다)
   async function fetchText(url, who) {
-    const tr = !!urlParam(url, 'tlang');
-    const left = blockedFor(tr);
+    const left = blockedFor();
     if (left > 0) {
       const e = new Error('요청 제한으로 대기 중 (' + Math.ceil(left / 1000) + '초 남음)');
       e.blocked = true;
@@ -760,7 +743,7 @@
     try {
       const body = await fetchViaPage(url);
       if (who === 't2') S.diag.via = 'page';
-      noteSuccess(tr);
+      noteSuccess();
       return body;
     } catch (e) {
       err = e;
@@ -772,14 +755,14 @@
       try {
         const body = await fetchViaExt(url);
         if (who === 't2') S.diag.via = 'ext';
-        noteSuccess(tr);
+        noteSuccess();
         return body;
       } catch (e) {
         err = e;
       }
     }
 
-    if (err.status === 429) noteRateLimit(tr);
+    if (err.status === 429) noteRateLimit();
     throw err;
   }
 
@@ -1049,8 +1032,7 @@
     // 재시도는 간격을 두고 몇 번만. 예전엔 0.5초마다 10번씩 보내서 요청이 몰렸다.
     if (S.track1Tries >= 6) return;
     if (Date.now() < S.track1NextAt) return;
-    if (want.tlang && S.trRefused) return;
-    if (blockedFor(!!want.tlang)) return;   // 요청 제한 중에는 시도하지 않는다 (횟수도 쓰지 않음)
+    if (blockedFor()) return;          // 요청 제한 중에는 시도하지 않는다 (횟수도 쓰지 않음)
     if (!readyToFetch()) return;       // 이번 영상의 토큰을 볼 때까지 기다린다
 
     /* 아직 트랙 목록이 준비되지 않았으면 '처리했다'고 표시하지 않고 그냥 돌아간다.
@@ -1196,10 +1178,8 @@
   function itemLabel() {
     const base = currentLabel();
     if (!S.pref || S.cues) return base;
-    const r = resolvePref();
-    const left = blockedFor(!!(r && r.tlang));
+    const left = blockedFor();
     if (left > 0) return base + T('sfxWait', Math.ceil(left / 1000));
-    if (r && r.tlang && S.trRefused) return base + T('sfxRefused');
     if (S.loading2) return base + T('sfxLoading');
     return base;
   }
@@ -1207,7 +1187,6 @@
   async function loadTrack2() {
     const token = ++S.token;
     const r = resolvePref();
-    S.trRefused = false;
     if (!r) {
       S.cues = null; S.cuesId = ''; S.track2Id = ''; S.diag.t2 = '';
       S.loading2 = false;
@@ -1244,7 +1223,7 @@
       console.warn(TAG, '자막 2를 불러오지 못했습니다:', e);
       // 요청 제한 때문이면, 제한이 풀린 뒤 한 번 다시 시도한다
       // (그 사이 사용자가 다른 언어를 고르면 token 이 바뀌어 이 예약은 무시된다)
-      const left = blockedFor(!!r.tlang);
+      const left = blockedFor();
       if (left > 0) {
         clearTimeout(S.retryTimer);
         S.retryTimer = setTimeout(() => { if (token === S.token) loadTrack2(); }, left + 1000);
@@ -1253,7 +1232,7 @@
     if (token !== S.token) return;
 
     // 요청 제한으로 다시 시도가 예약돼 있으면 '불러오는 중' 표시를 유지한다
-    if (!cues) { S.cues = null; S.cuesId = ''; S.loading2 = !!blockedFor(!!r.tlang); deactivate(); return; }
+    if (!cues) { S.cues = null; S.cuesId = ''; S.loading2 = !!blockedFor(); deactivate(); return; }
     S.loading2 = false;
     S.cues = cues;
     S.cuesId = id;     // 이 데이터가 어느 트랙 것인지 (자막 1 이 빌려 쓸 때 비교)
@@ -2283,8 +2262,6 @@
       S.observeRetries = 3;
       S.blockedUntil = 0;
       S.blockLevel = 0;
-      S.trBlockedUntil = 0;
-      S.trRefused = false;
       S.obsGiveUp = false;
       clearTimeout(S.obsTimer);
       clearTimeout(S.retryTimer);

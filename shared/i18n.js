@@ -43,7 +43,6 @@ var YDS_I18N = {
     sfxMissing: ' (이 영상에 없음)',
     sfxTranslated: ' (번역)',
     sfxWait: ' · {n}초 후',
-    sfxRefused: ' · 유튜브가 거절함',
     sfxLoading: ' · 불러오는 중',
 
     // 설정창
@@ -106,7 +105,6 @@ var YDS_I18N = {
     sfxMissing: ' (not in this video)',
     sfxTranslated: ' (translated)',
     sfxWait: ' · retry in {n}s',
-    sfxRefused: ' · refused by YouTube',
     sfxLoading: ' · Loading',
 
     title: 'Dual Subtitles for YouTube',
@@ -167,7 +165,6 @@ var YDS_I18N = {
     sfxMissing: '（この動画にはありません）',
     sfxTranslated: '（翻訳）',
     sfxWait: ' · {n}秒後に再試行',
-    sfxRefused: ' · YouTube が拒否',
     sfxLoading: ' · 読み込み中',
 
     title: 'デュアル字幕 for YouTube',
@@ -229,7 +226,6 @@ var YDS_I18N = {
     sfxMissing: '（此视频中没有）',
     sfxTranslated: '（翻译）',
     sfxWait: ' · {n} 秒后重试',
-    sfxRefused: ' · 被 YouTube 拒绝',
     sfxLoading: ' · 正在加载',
 
     title: '双字幕 for YouTube',
